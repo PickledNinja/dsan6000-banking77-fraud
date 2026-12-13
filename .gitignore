@@ -24,3 +24,6 @@ docs/index-preview.html
 /index.*ipynb
 /index_files/
 /site_libs/
+
+/.quarto/
+**/*.quarto_ipynb
