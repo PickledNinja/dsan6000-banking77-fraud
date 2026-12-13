@@ -1,0 +1,11 @@
+intent_name,risk_tier,n,alert_share,base_share,lift
+compromised_card,high,409,0.062,0.0127,4.88
+card_payment_not_recognised,high,414,0.0627,0.0194,3.24
+lost_or_stolen_card,high,103,0.0156,0.0136,1.15
+balance_not_updated_after_cheque_or_cash_deposit,low,111,0.0168,0.0154,1.09
+top_up_by_bank_transfer_charge,low,31,0.0047,0.0044,1.06
+verify_top_up,low,73,0.0111,0.0107,1.04
+declined_cash_withdrawal,low,153,0.0232,0.0224,1.04
+cancel_transfer,low,71,0.0108,0.0103,1.04
+transfer_fee_charged,low,88,0.0133,0.013,1.03
+disposable_card_limits,low,82,0.0124,0.012,1.03

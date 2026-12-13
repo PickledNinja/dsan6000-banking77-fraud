@@ -1,0 +1,4 @@
+risk_tier,n_unlabeled,n_review,pct_review
+elevated,130182,48168,37.0
+high,115667,45635,39.45
+low,568638,222056,39.05

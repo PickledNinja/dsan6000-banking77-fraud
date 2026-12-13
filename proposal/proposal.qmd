@@ -1,0 +1,61 @@
+---
+title: "From Chat Logs to Fraud Signals: A Spark OLTP-to-OLAP Pipeline for Banking77"
+subtitle: "DSAN 6000 Final Project Proposal"
+author: "Oluwatosin Ayokunle (individual project)"
+format:
+  typst:
+    margin:
+      x: 0.9in
+      y: 0.8in
+    fontsize: 10.5pt
+    section-numbering: "1."
+---
+
+# Team
+
+Individual project: **Oluwatosin Ayokunle**.
+
+# Dataset
+
+**Banking77, expanded edition** (pre-approved), at
+`s3a://dsan6000-final/banking77/banking77_expanded.csv`.
+
+The file is a ~295 MB CSV with **1,175,670 customer messages** sent to a bank's chatbot. I checked the columns and counts myself:
+
+| Column | Description |
+|---|---|
+| `text` | Free-text customer message |
+| `label` / `label_text` | One of 77 intents (e.g. `card_arrival`, `compromised_card`) |
+| `source` | Origin of the row: `orig_train` (9,993), `orig_test` (3,076), or one of five synthetic generators (1,162,601 rows in total) |
+
+: {tbl-colwidths="[25,75]"}
+
+From an initial look at the data:
+
+- The classes are **almost perfectly balanced**: between 15,174 and 15,326 messages per intent.
+- **98.9% of the rows are synthetic.** The synthetic messages are about 3–4 times longer than the original ones (a mean of 158–226 characters vs. 54–60) because they wrap a core request in conversational filler ("Quick question: … It's getting frustrating.").
+- The file has **no missing values and no duplicate texts**. It also has **no timestamp or customer ID** column.
+
+# Extended Abstract
+
+A bank wants its chatbot to help detect *fraudulent or risky use*: customers reporting compromised cards or payments they don't recognise, and attempts to get around identity checks. The data has no fraud label, so this project treats **intent as the fraud-risk signal**. I map the 77 intents into risk tiers:
+
+- **High:** `compromised_card`, `card_payment_not_recognised`, `cash_withdrawal_not_recognised`, `direct_debit_payment_not_recognised`, `lost_or_stolen_card`, `lost_or_stolen_phone`.
+- **Elevated:** identity and access intents such as `unable_to_verify_identity`, `why_verify_identity`, `verify_source_of_funds`, `pin_blocked`, `passcode_forgotten`, plus billing anomalies such as `transaction_charged_twice` and `extra_charge_on_statement`.
+- **Low:** everything else.
+
+The tiers are kept in a dimension table, not in code, so the bank can add or retire intents without changing the pipeline.
+
+I treat the CSV as an **append-only OLTP log** and build an **OLTP → OLAP pipeline in PySpark**:
+
+1. **Ingest (bronze → silver).** Read the CSV with an explicit schema and multi-line quoting into Parquet. Normalise the text and assign message IDs. In production most messages arrive *unlabeled*, so I hide the labels on a held-out share of messages to simulate this. That lets the pipeline **route** labeled messages to model training and unlabeled ones to inference.
+2. **EDA (Spark SQL).** Intent and source distributions, message length, vocabulary overlap, and the boilerplate phrases that tell synthetic text apart from original text.
+3. **Modelling (Spark MLlib).** A TF-IDF + multinomial logistic regression intent classifier. The main experiment trains on *synthetic* data and tests on the *original human-written* test set, which measures whether 1.16M generated messages make up for real data. Metrics are accuracy and macro-F1, plus **recall on the high-risk tier**, where a missed message costs the most.
+4. **OLAP layer (gold).** A star schema: `fact_message` (predicted intent, confidence, risk tier, labeled/unlabeled), `dim_intent` (name and risk tier) and `dim_source`. Analysts can query it directly, for example "share of high-risk messages by source".
+5. **Drift and new intents.** Two questions from the vignette: messages about unseen concepts (e.g. "Zimbabwe gold") and new fraud intents beyond the 77. I'll test **low classifier confidence as a novelty flag** by training without one intent and checking whether its messages come out with low confidence. If they do, those messages can be routed to manual labeling.
+
+**Expected contributions:** a reproducible Spark pipeline, a measure of how much the synthetic expansion is worth, and a risk-tier classifier with a working answer to the new-intent problem.
+
+# Infrastructure
+
+The 1.18M rows fit easily in local Spark. I'll develop on a local Spark 4.1 session (matching the course setup), then run the final pipeline on an AWS EMR or SageMaker Spark cluster reading directly from `s3a://`. That run is the source of the cluster-usage results.

@@ -1,0 +1,107 @@
+---
+title: "Progress Report: Exploratory Data Analysis"
+subtitle: "From Chat Logs to Fraud Signals: Banking77 (DSAN 6000 Final Project)"
+author: "Oluwatosin Ayokunle"
+format:
+  typst:
+    margin:
+      x: 0.9in
+      y: 0.8in
+    fontsize: 10pt
+    section-numbering: "1."
+execute:
+  echo: false
+  warning: false
+jupyter: python3
+---
+
+```{python}
+import pandas as pd
+from pathlib import Path
+E = Path("../outputs/eda")
+src = pd.read_csv(E / "by_source.csv")
+fs = pd.read_csv(E / "filler_summary.csv").iloc[0]
+vo = pd.read_csv(E / "vocab_overlap.csv").iloc[0]
+lk = pd.read_csv(E / "leakage.csv").iloc[0]
+core = pd.read_csv(E / "core_diversity.csv")
+intent = pd.read_csv(E / "by_intent.csv")
+N = int(src.n.sum())
+n_orig = int(src[src.source.str.startswith("orig")].n.sum())
+```
+
+# Summary
+
+All analysis was run in **PySpark 4.1** on the full expanded Banking77 log, `s3a://dsan6000-final/banking77/banking77_expanded.csv`, which has **`{python} f"{N:,}"` messages**. The pipeline first loads the raw CSV log (bronze) into cleaned, validated Parquet partitioned by `source` (silver). All the EDA queries below run on that Parquet with Spark SQL. The key findings:
+
+1. **The synthetic expansion is large but not diverse.** `{python} f"{fs.share_sentences_filler:.0%}"` of synthetic sentences are generic filler such as "Thanks." or "It's getting frustrating.", which appear in almost every intent. The synthetic messages together use only **`{python} f"{int(vo.v_syn):,}"` distinct words**, compared with `{python} f"{int(vo.v_train):,}"` in the 10k original training messages.
+2. **There is no test-set leakage.** Only `{python} int(lk.n_test_found_in_syn)` of the `{python} f"{int(lk.n_test):,}"` original test messages appear verbatim inside synthetic text. So "train on synthetic, test on original" is a fair experiment.
+3. **The intents are balanced.** Each intent has about 15.2k messages, so fraud-risk tiers can be evaluated without resampling.
+4. **There is no timestamp or customer ID.** Monitoring has to work at the level of the message stream, not individual customers.
+
+# Data and Pipeline So Far
+
+| Layer | Location | Contents |
+|---|---|---|
+| Bronze | `data/raw/` (mirror of the S3 CSV) | Raw OLTP append log: `text, label, label_text, source` |
+| Silver | `data/silver/messages/` (Parquet, partitioned by `source`) | Adds `msg_id` (xxhash64), normalised `text_clean`, length features, `is_original`, and the routing flag `is_labeled` |
+| Config | `config/dim_intent.csv` | 77 intents → risk tier (6 high, 13 elevated, 58 low) |
+
+: {tbl-colwidths="[12,38,50]"}
+
+The ingest step enforces three data-quality checks: every label must be a known intent, no message may be empty, and every `msg_id` must be unique. Any failure stops the job. The full file loads, is checked and is written in about 35 seconds on a 12-core laptop.
+
+**Routing simulation.** In production, most chatbot messages arrive without an intent label. To reproduce that, the pipeline hides the label on a deterministic 70% of synthetic rows. Those rows get `is_labeled = false`; their true label is kept apart and used only for evaluation. Labeled rows go to model training and unlabeled rows go to inference.
+
+```{python}
+#| label: tbl-source
+#| tbl-cap: "Volume and length by source (Spark SQL)."
+t = src.assign(share=lambda d: d.n / N)[["source", "n", "n_labeled", "mean_words", "median_words", "max_words"]]
+t.columns = ["Source", "Messages", "Labeled after routing", "Mean words", "Median words", "Max words"]
+from IPython.display import Markdown
+Markdown(t.to_markdown(index=False, intfmt=","))
+```
+
+![Message volume by source. Only `{python} f"{n_orig:,}"` messages (1.1%) are human-written.](../outputs/figures/eda_by_source.png){#fig-source width=90%}
+
+# Message Length
+
+![Distribution of words per message. Synthetic messages (median about 30–43 words) are several times longer than original ones (median 9–10).](../outputs/figures/eda_length.png){#fig-length width=90%}
+
+The length gap matters for modelling. A classifier trained on synthetic data sees long, padded inputs, but real customers write short, direct messages. TF-IDF partly offsets this because filler words appear in every class and so get low IDF weight.
+
+# What the Synthetic Generator Adds
+
+Splitting messages into sentences and counting how many intents each sentence occurs in separates **filler** (sentences found in at least 40 of the 77 intents) from **core**, intent-bearing sentences:
+
+- `{python} f"{fs.share_msgs_with_filler:.1%}"` of synthetic messages contain filler. The average synthetic message has `{python} f"{fs.mean_sentences:.1f}"` sentences, of which `{python} f"{fs.mean_filler_sentences:.1f}"` are filler.
+- `{python} f"{int(fs.n_distinct_filler_sentences):,}"` distinct filler sentences make up `{python} f"{fs.share_sentences_filler:.0%}"` of all synthetic sentences.
+- Core sentences repeat heavily. Each intent has about `{python} f"{core.n_core_distinct.mean():.0f}"` distinct core sentences spread over about 15k messages, and the single most common one appears more than 8,000 times (for example, "my automatic top up didn't happen this morning").
+
+![The twelve most frequent filler sentences. Each carries no information about intent.](../outputs/figures/eda_filler.png){#fig-filler width=90%}
+
+# Vocabulary and Generalisation Risk
+
+![Distinct word types per subset.](../outputs/figures/eda_vocab.png){#fig-vocab width=85%}
+
+The 1.16M synthetic messages use **`{python} f"{int(vo.v_syn):,}"` word types**. The 13k original messages use 2,601 (2,385 in train plus 216 that appear only in test). Of the `{python} f"{int(vo.v_test):,}"` word types in the original **test** set, **`{python} f"{int(vo.test_oov_vs_syn):,}"` never appear in any synthetic message**, compared with only `{python} f"{int(vo.test_oov_vs_train):,}"` missing from the original training set. That is the main risk going into the modelling stage: the synthetic data may be large but too narrow to cover how real customers phrase things.
+
+# Fraud-Relevant Signal
+
+```{python}
+#| label: tbl-kw
+#| tbl-colwidths: [42, 58]
+#| tbl-cap: "Most distinctive words for each high-risk intent in the original data (lift = word rate in intent / overall rate; at least 8 occurrences)."
+kw = pd.read_csv(E / "high_risk_keywords.csv")
+kw = kw.groupby("intent_name").apply(lambda g: ", ".join(f"{w} ({l:.0f}x)" for w, l in zip(g.w, g.lift)), include_groups=False).reset_index()
+kw.columns = ["High-risk intent", "Top words (lift)"]
+Markdown(kw.to_markdown(index=False))
+```
+
+The high-risk intents have clear, interpretable vocabulary: *someone*, *permission* and *without* for compromised cards, *mugged* and *hotel* for lost phones, *dispute* for unrecognised direct debits. This suggests a bag-of-words model is a reasonable baseline for the fraud-risk tiers. Tier sizes are balanced: about 6 × 15.2k = 91.6k high-risk messages and about 198k elevated.
+
+# Next Steps
+
+1. **Modelling (Spark MLlib).** A TF-IDF + multinomial logistic regression pipeline. Train on (a) original only, (b) synthetic only and (c) both, and always test on `orig_test`. Report accuracy, macro-F1 and recall on the high-risk tier. A variant with filler stripped out will test whether removing the boilerplate helps the model generalise.
+2. **OLAP gold layer.** `fact_message` holding predictions for the unlabeled rows, plus `dim_intent` and `dim_source`.
+3. **New-intent detection.** Train without one high-risk intent and check whether low prediction confidence flags its messages.
+4. **Cluster run.** Run the same scripts against `s3a://` on the course Spark cluster.

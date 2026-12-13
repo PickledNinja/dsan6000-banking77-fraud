@@ -1,0 +1,1009 @@
+% Options for packages loaded elsewhere
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+\PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}
+%
+\documentclass[
+  11pt,
+  letterpaper,
+  DIV=11,
+  numbers=noendperiod]{scrartcl}
+\usepackage{xcolor}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\setcounter{secnumdepth}{5}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+% Make \paragraph and \subparagraph free-standing
+\makeatletter
+\ifx\paragraph\undefined\else
+  \let\oldparagraph\paragraph
+  \renewcommand{\paragraph}{
+    \@ifstar
+      \xxxParagraphStar
+      \xxxParagraphNoStar
+  }
+  \newcommand{\xxxParagraphStar}[1]{\oldparagraph*{#1}\mbox{}}
+  \newcommand{\xxxParagraphNoStar}[1]{\oldparagraph{#1}\mbox{}}
+\fi
+\ifx\subparagraph\undefined\else
+  \let\oldsubparagraph\subparagraph
+  \renewcommand{\subparagraph}{
+    \@ifstar
+      \xxxSubParagraphStar
+      \xxxSubParagraphNoStar
+  }
+  \newcommand{\xxxSubParagraphStar}[1]{\oldsubparagraph*{#1}\mbox{}}
+  \newcommand{\xxxSubParagraphNoStar}[1]{\oldsubparagraph{#1}\mbox{}}
+\fi
+\makeatother
+
+
+\usepackage{longtable,booktabs,array}
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\usepackage{graphicx}
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{% scales image to fit in text height/width
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi% select the smaller of both
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+% Set default figure placement to htbp
+\def\fps@figure{htbp}
+\makeatother
+
+
+% definitions for citeproc citations
+\NewDocumentCommand\citeproctext{}{}
+\NewDocumentCommand\citeproc{mm}{%
+  \begingroup\def\citeproctext{#2}\cite{#1}\endgroup}
+\makeatletter
+ % allow citations to break across lines
+ \let\@cite@ofmt\@firstofone
+ % avoid brackets around text for \cite:
+ \def\@biblabel#1{}
+ \def\@cite#1#2{{#1\if@tempswa , #2\fi}}
+\makeatother
+\newlength{\cslhangindent}
+\setlength{\cslhangindent}{1.5em}
+\newlength{\csllabelwidth}
+\setlength{\csllabelwidth}{3em}
+\newenvironment{CSLReferences}[2] % #1 hanging-indent, #2 entry-spacing
+ {\begin{list}{}{%
+  \setlength{\itemindent}{0pt}
+  \setlength{\leftmargin}{0pt}
+  \setlength{\parsep}{0pt}
+  % turn on hanging indent if param 1 is 1
+  \ifodd #1
+   \setlength{\leftmargin}{\cslhangindent}
+   \setlength{\itemindent}{-1\cslhangindent}
+  \fi
+  % set entry spacing
+  \setlength{\itemsep}{#2\baselineskip}}}
+ {\end{list}}
+\usepackage{calc}
+\newcommand{\CSLBlock}[1]{\hfill\break\parbox[t]{\linewidth}{\strut\ignorespaces#1\strut}}
+\newcommand{\CSLLeftMargin}[1]{\parbox[t]{\csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLRightInline}[1]{\parbox[t]{\linewidth - \csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLIndent}[1]{\hspace{\cslhangindent}#1}
+
+
+
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+
+
+ 
+
+
+\KOMAoption{captions}{tableheading}
+\makeatletter
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\AtBeginDocument{%
+\ifdefined\contentsname
+  \renewcommand*\contentsname{Table of contents}
+\else
+  \newcommand\contentsname{Table of contents}
+\fi
+\ifdefined\listfigurename
+  \renewcommand*\listfigurename{List of Figures}
+\else
+  \newcommand\listfigurename{List of Figures}
+\fi
+\ifdefined\listtablename
+  \renewcommand*\listtablename{List of Tables}
+\else
+  \newcommand\listtablename{List of Tables}
+\fi
+\ifdefined\figurename
+  \renewcommand*\figurename{Figure}
+\else
+  \newcommand\figurename{Figure}
+\fi
+\ifdefined\tablename
+  \renewcommand*\tablename{Table}
+\else
+  \newcommand\tablename{Table}
+\fi
+}
+\@ifpackageloaded{float}{}{\usepackage{float}}
+\floatstyle{ruled}
+\@ifundefined{c@chapter}{\newfloat{codelisting}{h}{lop}}{\newfloat{codelisting}{h}{lop}[chapter]}
+\floatname{codelisting}{Listing}
+\newcommand*\listoflistings{\listof{codelisting}{List of Listings}}
+\makeatother
+\makeatletter
+\makeatother
+\makeatletter
+\@ifpackageloaded{caption}{}{\usepackage{caption}}
+\@ifpackageloaded{subcaption}{}{\usepackage{subcaption}}
+\makeatother
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={From Chat Logs to Fraud Signals},
+  pdfauthor={Oluwatosin Ayokunle},
+  pdfkeywords={Apache Spark, intent classification, synthetic
+data, fraud detection, medallion architecture},
+  colorlinks=true,
+  linkcolor={blue},
+  filecolor={Maroon},
+  citecolor={Blue},
+  urlcolor={Blue},
+  pdfcreator={LaTeX via pandoc}}
+
+
+\title{From Chat Logs to Fraud Signals}
+\usepackage{etoolbox}
+\makeatletter
+\providecommand{\subtitle}[1]{% add subtitle to \maketitle
+  \apptocmd{\@title}{\par {\large #1 \par}}{}{}
+}
+\makeatother
+\subtitle{A Spark OLTP-to-OLAP pipeline for fraud-risk routing on 1.2
+million Banking77 messages}
+\author{Oluwatosin Ayokunle}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+A bank's support chatbot receives a constant stream of customer
+messages. Some of them --- a stolen card, a payment the customer does
+not recognise --- are early fraud signals that should reach a fraud team
+quickly. Using the expanded Banking77 dataset (1,175,670 messages, of
+which 98.9\% are synthetic), I built a PySpark medallion pipeline: a raw
+CSV log on S3 (bronze) is validated and cleaned into partitioned Parquet
+(silver), classified into 77 intents with Spark MLlib, and loaded into a
+star schema (gold) that maps every intent to a fraud-risk tier. The main
+finding concerns the data rather than the model: a classifier trained on
+the synthetic messages scores 100\% on held-out synthetic messages but
+only 44\% on real ones, and every additional dose of synthetic data
+reduced accuracy on real messages. The best model, a logistic regression
+trained on the 10k original messages alone, reaches 88.7\% accuracy and
+92.5\% recall on the high-risk tier. Its confidence is well calibrated:
+a 0.5 threshold automates 85\% of real traffic at 95.5\% accuracy, and
+the same threshold flags 65--78\% of messages from a fraud intent the
+model has never seen. Because the dataset has no timestamps, I simulated
+realistic arrival times and planted one fraud incident; an hourly
+monitor in the gold layer flags exactly the three incident hours with no
+false alarms. The same code ran unchanged on a laptop and on a
+three-worker Spark cluster reading from and writing to S3, with
+identical results.
+\end{abstract}
+
+
+\section{Introduction}\label{introduction}
+
+Banks increasingly answer customers through chat. Every message lands in
+an operational (OLTP) log, and a small share of them are fraud signals:
+\emph{``someone used my card without permission''}, \emph{``there is a
+payment I don't recognise''}, \emph{``my phone was stolen''}. Routing
+those messages to a fraud team quickly matters, but the log is large,
+mostly unlabeled, and growing. This project treats the problem as a
+data-engineering and analytics question as much as a modelling one:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Can a model built in Spark recognise the intent of a message,
+  and therefore its fraud-risk tier, on real customer text?}
+\item
+  \textbf{Does a large synthetic expansion of the data help?} The
+  expanded Banking77 release adds 1.16 million generated messages to
+  roughly 13,000 human-written ones.
+\item
+  \textbf{How should predictions be operationalised?} Which messages can
+  be handled automatically, which need a person, and how would a bank
+  notice a new kind of fraud or a sudden wave of it?
+\item
+  \textbf{Does the pipeline scale out?} Can the same code run on a
+  laptop and on a Spark cluster backed by S3?
+\end{enumerate}
+
+Banking77 (Casanueva et al. 2020) is a standard intent-detection
+benchmark of 77 fine-grained banking intents. I keep the task as intent
+classification and add a business layer on top: a configuration table
+assigns each intent to a fraud-risk tier --- \textbf{6 high}
+(e.g.~\texttt{compromised\_card},
+\texttt{card\_payment\_not\_recognised},
+\texttt{lost\_or\_stolen\_card}), \textbf{13 elevated} (identity
+verification, PIN and passcode problems, duplicate charges) and
+\textbf{58 low} --- so that a prediction becomes a routing decision.
+Spark (Zaharia et al. 2016) does all the data processing, modelling and
+querying.
+
+\section{Data}\label{data}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.3690}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.1429}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2976}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.1905}}@{}}
+
+\caption{\label{tbl-source}Messages by source. Only the two
+\texttt{orig\_} sources are written by real customers.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Source
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Messages
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Labeled after routing
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Median words
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+synthetic\_fresh\_2026 & 385,000 & 115,355 & 43 \\
+synthetic\_natural\_augmented & 384,941 & 115,398 & 30 \\
+synthetic\_natural\_expanded\_5k & 308,000 & 92,021 & 41 \\
+synthetic\_natural\_expanded & 77,000 & 23,086 & 29 \\
+orig\_train & 9,993 & 9,993 & 10 \\
+synthetic\_v3 & 7,660 & 2,254 & 15 \\
+orig\_test & 3,076 & 3,076 & 9 \\
+
+\end{longtable}
+
+The dataset is a single 295 MB CSV on S3
+(\texttt{s3a://dsan6000-final/banking77/banking77\_expanded.csv}) with
+four columns: \texttt{text}, \texttt{label}, \texttt{label\_text} and
+\texttt{source}. It holds \textbf{1,175,670 messages}. Only 13,069
+(1.1\%) are human-written: the original training split (9,993) and test
+split (3,076). The rest come from five synthetic generators
+(Table~\ref{tbl-source}). The intents are balanced at about 15,200
+messages each. There are no timestamps, customer identifiers or
+transaction amounts, so every signal must come from the text.
+
+The exploratory analysis, all in Spark SQL, found three things that
+shaped the rest of the project:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{The synthetic messages are padded with filler.} Splitting
+  messages into sentences and counting how many intents each sentence
+  appears in separates generic filler (in at least 40 of 77 intents,
+  such as \emph{``Thanks.''} or \emph{``It's getting frustrating.''})
+  from intent-bearing sentences. 73\% of all synthetic sentences are
+  filler, and 99.8\% of synthetic messages contain some. Synthetic
+  messages are three to four times longer than real ones (median 29--43
+  words against 9--10).
+\item
+  \textbf{The synthetic vocabulary is narrow.} The 1.16M synthetic
+  messages use only \textbf{653 distinct words}, against 2,385 in the
+  10k original training messages. Of the 1,440 word types in the
+  original test set, 899 never occur in any synthetic message, compared
+  with 216 missing from the original training set
+  (Figure~\ref{fig-vocab}).
+\item
+  \textbf{There is no leakage.} Only 2 of the 3,073 test messages appear
+  verbatim inside synthetic text, so ``train on synthetic, test on
+  real'' is a fair experiment.
+\end{itemize}
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.8\linewidth,height=\textheight,keepaspectratio]{outputs/figures/eda_vocab.png}
+
+}
+
+\caption{\label{fig-vocab}Distinct word types per subset. The synthetic
+data is large but uses far fewer words than the small human-written
+sets.}
+
+\end{figure}%
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.85\linewidth,height=\textheight,keepaspectratio]{outputs/figures/eda_filler.png}
+
+}
+
+\caption{\label{fig-filler}The most frequent filler sentences in the
+synthetic data. None carries information about the intent.}
+
+\end{figure}%
+
+\section{Methods}\label{methods}
+
+\subsection{Pipeline architecture}\label{pipeline-architecture}
+
+The pipeline follows the medallion pattern, a common way to move data
+from an operational log to analytical tables (Kleppmann 2017). Each
+layer is rebuilt from the one before it, so everything can be reproduced
+from the raw file.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.1200}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.7000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.1800}}@{}}
+\caption{Pipeline layers. All code is in
+\texttt{src/}.}\label{tbl-layers}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Layer
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contents
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Script
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Layer
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Contents
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Script
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\textbf{Bronze} & The raw CSV on S3, never modified & --- \\
+\textbf{Silver} & Parquet partitioned by \texttt{source}: explicit
+schema, multi-line CSV parsing, cleaned text, a hashed \texttt{msg\_id},
+length features, the routing flag \texttt{is\_labeled} and a simulated
+\texttt{event\_ts}. Fail-fast checks for unknown intents, empty text,
+missing timestamps and duplicate IDs & \texttt{01\_ingest.py} \\
+\textbf{EDA} & Spark SQL aggregations over silver &
+\texttt{02\_eda.py} \\
+\textbf{Model} & Spark MLlib pipelines trained and evaluated on several
+training sets & \texttt{03\_model.py} \\
+\textbf{Gold} & Star schema (\texttt{fact\_message},
+\texttt{dim\_intent}, \texttt{dim\_source}, \texttt{dim\_time}) plus
+OLAP queries, including the hourly monitor & \texttt{04\_gold.py} \\
+\end{longtable}
+
+\textbf{Simulating production routing.} In production most messages
+arrive without a label. To reproduce that, the silver step hides the
+label on 70\% of synthetic rows. The choice is a deterministic hash of
+\texttt{msg\_id} (\texttt{xxhash64} with a fixed seed), not
+\texttt{rand()}, so the split is identical on every run and every
+cluster size. The true label is kept in a separate column that is used
+only to grade the model.
+
+\textbf{Simulating arrival times.} Banking77 has no timestamps, so with
+the instructor's approval the silver step attaches a simulated
+\texttt{event\_ts} over four weeks (2--29 November 2026). Following the
+instructor's advice, the arrivals are \emph{not} spread evenly: each
+message draws an hour slot from a distribution with a daily profile
+(quiet overnight, lunchtime and evening peaks), a weekly profile (Monday
+busiest, weekends about 30\% quieter) and log-normal day-to-day
+variation. The draw again uses hashes of \texttt{msg\_id}, through a
+broadcast inverse-CDF lookup table, so it runs as a Spark join with no
+Python UDFs. On top of that, \textbf{one fraud incident is planted}:
+2.5\% of the \texttt{compromised\_card} and
+\texttt{card\_payment\_not\_recognised} messages (783 messages) are
+moved into Thursday 19 November, 14:00--17:00, as if a merchant breach
+had caused a wave of complaints. Those rows are flagged for evaluation
+only.
+
+\subsection{Models}\label{models}
+
+The features are word and two-word counts from a learned vocabulary
+(\texttt{CountVectorizer}, up to 8,000 unigrams and 12,000 bigrams). Two
+Spark MLlib classifiers were used:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Multinomial Naive Bayes} (smoothing 0.1) on raw counts. It
+  needs a single aggregation pass, so it was used for the data
+  experiments.
+\item
+  \textbf{Multinomial logistic regression} on TF-IDF features (L2
+  penalty 0.001, 30 iterations). It is more accurate and better
+  calibrated, but MLlib's solver multiplies dense blocks of rows ×
+  features × 77 classes on every iteration, so it was trained on smaller
+  sets.
+\end{itemize}
+
+Every model is evaluated on the \textbf{3,076 human-written test
+messages}, which no model trains on. The metrics are accuracy, macro-F1,
+and recall and precision on the high-risk tier (does a message from one
+of the six high-risk intents get a high-risk prediction?).
+
+\subsection{Infrastructure}\label{infrastructure}
+
+The same scripts run in two environments, selected only by environment
+variables (\texttt{run\_cluster.sh}):
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Laptop:} PySpark 4.1 in \texttt{local{[}*{]}} mode, 12 cores,
+  12 GB driver memory, reading a local copy of the CSV.
+\item
+  \textbf{Cluster:} the Spark 4.3 standalone cluster from HW7 on AWS: a
+  master on the main EC2 instance plus three workers with two cores each
+  (12 GB of executor memory in total). Input is read from S3 and all
+  silver, gold and model outputs are written to a project S3 bucket
+  through \texttt{s3a://} (\texttt{hadoop-aws} 3.5.0). The cluster run
+  trained the four models that matter for the conclusions (A, B, C, G);
+  the remaining experiments ran locally.
+\end{itemize}
+
+\section{Results}\label{results}
+
+\subsection{Synthetic data does not substitute for real
+data}\label{synthetic-data-does-not-substitute-for-real-data}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.3571}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0643}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0857}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0857}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1429}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1643}}@{}}
+
+\caption{\label{tbl-exp}Experiments, evaluated on the human-written test
+set unless marked as the synthetic holdout. NB = Naive Bayes, LR =
+logistic regression.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Experiment
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Model
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Train rows
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Accuracy
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Macro-F1
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+High-risk recall
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+High-risk precision
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+A. Original only & NB & 9,993 & 0.858 & 0.857 & 0.929 & 0.949 \\
+B. Synthetic only & NB & 313,279 & 0.441 & 0.438 & 0.604 & 0.747 \\
+B. Synthetic only (synthetic holdout) & NB & 313,279 & 1.000 & 1.000 &
+1.000 & 1.000 \\
+C. Original + synthetic & NB & 323,272 & 0.771 & 0.770 & 0.904 &
+0.943 \\
+D. Synthetic, filler removed & NB & 313,279 & 0.404 & 0.400 & 0.592 &
+0.696 \\
+D. Synthetic, filler removed (synthetic holdout) & NB & 313,279 & 1.000
+& 1.000 & 1.000 & 1.000 \\
+E. Original + synthetic, filler removed & NB & 323,272 & 0.737 & 0.736 &
+0.887 & 0.930 \\
+F. Original + 60k synthetic & LR & 69,562 & 0.873 & 0.873 & 0.938 &
+0.953 \\
+G. Original only & LR & 9,993 & 0.887 & 0.887 & 0.925 & 0.965 \\
+
+\end{longtable}
+
+Table~\ref{tbl-exp} and Figure~\ref{fig-exp} show the central result. A
+Naive Bayes model trained only on synthetic data (B) scores
+\textbf{100\%} on held-out synthetic messages but \textbf{44.1\%} on
+human-written ones. Its high-risk recall falls to 60\%, so it would miss
+about four in ten fraud-related messages. Testing on synthetic data
+would have hidden this completely, because held-out synthetic rows are
+near-duplicates of training rows.
+
+Removing the filler sentences does not fix the problem (D: 40.4\%). The
+intent-bearing sentences themselves are too repetitive to teach the
+model how real customers write.
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.92\linewidth,height=\textheight,keepaspectratio]{outputs/figures/res_experiments.png}
+
+}
+
+\caption{\label{fig-exp}Accuracy on the human-written test set for each
+training set. Blue: original data only; orange: synthetic only; green:
+both.}
+
+\end{figure}%
+
+Adding synthetic data to the real data also hurts. With Naive Bayes,
+adding all 313k labeled synthetic rows lowers accuracy from 85.8\% to
+77.1\%. A dose-response sweep (Figure~\ref{fig-dose}) shows that the
+decline is steady: accuracy falls at every step from 0 to 31 synthetic
+rows per original row. Down-weighting the synthetic rows so that
+together they count for only 10\% of the original rows gives 86.5\%, a
+small gain over the original-only baseline, but nothing like the
+improvement one would expect from 30 times more data. With the
+classifier held fixed, logistic regression on the original data (G,
+88.7\%) also beats the same model with a 60k synthetic sample added (F,
+87.3\%).
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.85\linewidth,height=\textheight,keepaspectratio]{outputs/figures/res_dose.png}
+
+}
+
+\caption{\label{fig-dose}Accuracy on the human test set as more
+synthetic rows are mixed into the original training data.}
+
+\end{figure}%
+
+\textbf{The best model is G: logistic regression on the 10k original
+messages}, with 88.7\% accuracy, macro-F1 0.887, \textbf{92.5\%
+high-risk recall} and 96.5\% high-risk precision. It is the production
+model in the gold layer. In every experiment, high-risk recall is higher
+than exact-intent accuracy, because some mistakes swap one high-risk
+intent for another, which still raises the right alert.
+
+\subsection{Confidence as an operational
+control}\label{confidence-as-an-operational-control}
+
+A useful routing system must know when it is unsure. Naive Bayes is
+badly calibrated: it averages 0.81 confidence even on its wrong answers.
+Logistic regression averages 0.85 on correct answers and 0.44 on wrong
+ones. Table~\ref{tbl-conf} shows that its confidence tracks accuracy
+closely on real messages.
+
+\begin{longtable}[]{@{}lrll@{}}
+
+\caption{\label{tbl-conf}Accuracy of the production model by confidence
+band, on the human-written test set (gold query Q5).}
+
+\tabularnewline
+
+\toprule\noalign{}
+Confidence & Messages & Accuracy & Action at 0.5 threshold \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\textless0.3 & 201 & 38.3\% & Human review \\
+0.3-0.5 & 263 & 60.1\% & Human review \\
+0.5-0.7 & 319 & 80.9\% & Automate \\
+0.7-0.9 & 614 & 92.3\% & Automate \\
+\textgreater=0.9 & 1,679 & 99.4\% & Automate \\
+
+\end{longtable}
+
+A review threshold of 0.5 sends 15\% of real messages to a person (the
+model is right on only 51\% of those) and handles the other 85\%
+automatically at \textbf{95.5\% accuracy}. In the gold layer this is the
+\texttt{needs\_review} flag on \texttt{fact\_message}.
+
+\textbf{New kinds of fraud.} To test whether the pipeline would notice a
+fraud pattern it was never trained on, I removed one high-risk intent
+from training at a time and used low confidence as a novelty score,
+following the maximum-softmax-probability baseline of Hendrycks and
+Gimpel (2017). Naive Bayes is a poor novelty detector (mean AUROC 0.68
+over the six high-risk intents): it stays confident on messages it has
+never seen. Logistic regression does much better:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2165}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.0928}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.3505}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.3402}}@{}}
+
+\caption{\label{tbl-novelty}New-intent detection with logistic
+regression: one high-risk intent held out of training, 0.5 confidence
+threshold.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Held-out intent
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+AUROC
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Unseen-intent messages flagged
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Known-intent messages flagged
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+compromised\_card & 0.88 & 65\% & 15\% \\
+lost\_or\_stolen\_card & 0.90 & 78\% & 15\% \\
+
+\end{longtable}
+
+The bank therefore does not need to anticipate new fraud types: messages
+about a new pattern pile up in the review queue, analysts recognise
+them, and adding the intent is one new row in \texttt{dim\_intent} plus
+a retrain.
+
+\subsection{The gold layer on the unlabeled
+stream}\label{the-gold-layer-on-the-unlabeled-stream}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2838}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2973}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.1622}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2568}}@{}}
+
+\caption{\label{tbl-unlabeled}Production model on the simulated
+unlabeled stream (gold queries Q2 and Q4). Accuracy is measurable only
+because this is a simulation.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Generator
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Unlabeled messages
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Accuracy
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Mean confidence
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+fresh\_2026 & 269,645 & 55.6\% & 0.62 \\
+natural\_augmented & 269,543 & 58.9\% & 0.63 \\
+natural\_expanded & 53,914 & 60.9\% & 0.62 \\
+natural\_expanded\_5k & 215,979 & 57.2\% & 0.62 \\
+v3 & 5,406 & 68.1\% & 0.64 \\
+
+\end{longtable}
+
+The simulated unlabeled stream contains only synthetic messages, which
+are long and phrased unlike the real messages the model learned from.
+The production model is right on only 58\% of them
+(Table~\ref{tbl-unlabeled}), the mirror image of the first finding. The
+review rule contains the damage: 39\% of the stream is routed to people
+rather than trusted blindly, compared with 15\% of real traffic. A
+rising review rate is itself a useful signal that incoming messages no
+longer look like the training data.
+
+\subsection{Hourly fraud monitoring}\label{hourly-fraud-monitoring}
+
+The gold query Q6 counts, for every hour, the messages whose final
+intent (the human label when one exists, otherwise the model's
+prediction) is in the high-risk tier. It compares the hour's high-risk
+\emph{share} with the share over the trailing seven days (168 hours,
+current hour excluded) and computes a binomial z-score. An hour with z ≥
+4 raises an alert. Using a share rather than a count means the busy
+lunchtime and evening hours do not trigger alerts by themselves.
+
+\begin{figure}
+
+\centering{
+
+\includegraphics[width=0.95\linewidth,height=\textheight,keepaspectratio]{outputs/figures/res_monitor.png}
+
+}
+
+\caption{\label{fig-monitor}Top: simulated traffic per hour, with daily
+peaks and quieter weekends. Bottom: the hourly high-risk share against
+its trailing 7-day baseline. Orange points are alerts.}
+
+\end{figure}%
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1856}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1237}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1340}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1134}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1959}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.1856}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 12\tabcolsep) * \real{0.0619}}@{}}
+
+\caption{\label{tbl-alerts}Hours flagged by the monitor (gold query Q6).
+\texttt{Planted} is the number of incident messages in that hour, used
+only for evaluation.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Hour (UTC)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Messages
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+High-risk
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Planted
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+High-risk share
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+7-day baseline
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+z
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+2026-11-19 14:00 & 2,342 & 479 & 261 & 20.4\% & 12.1\% & 12.4 \\
+2026-11-19 15:00 & 2,182 & 484 & 273 & 22.2\% & 12.2\% & 14.3 \\
+2026-11-19 16:00 & 2,078 & 413 & 249 & 19.9\% & 12.2\% & 10.6 \\
+
+\end{longtable}
+
+The monitor raises \textbf{3 alerts, all in the planted incident window,
+and no false alarms}: the highest z-score in any other hour is 3.3. A
+drill-down query over the alert hours compares each intent's share with
+its normal share and puts the two planted intents at the top:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.2990}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.0825}}
+  >{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1237}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.2474}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.1649}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.0825}}@{}}
+
+\caption{\label{tbl-drill}Drill-down for the alert hours (gold query
+Q8): intents most over-represented compared with their normal share.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Intent
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Tier
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
+Messages
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Share in alert hours
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Normal share
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Lift
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+compromised\_card & high & 409 & 6.2\% & 1.3\% & 4.9× \\
+card\_payment\_not\_recognised & high & 414 & 6.3\% & 1.9\% & 3.2× \\
+lost\_or\_stolen\_card & high & 103 & 1.6\% & 1.4\% & 1.1× \\
+
+\end{longtable}
+
+Some quiet overnight hours reach a high-risk share close to the
+incident's, but with so few messages they stay within normal noise; the
+z-score accounts for that, which a fixed share threshold would not.
+
+\subsection{Running at scale}\label{running-at-scale}
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.1600}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.7200}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.1200}}@{}}
+
+\caption{\label{tbl-cluster}Wall-clock time per step on the three-worker
+cluster (S3 in and out) and the check against the laptop run.}
+
+\tabularnewline
+
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Step
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+What it does
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Minutes
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+01\_ingest & CSV on S3 → validated Parquet on S3 (1.18M rows, 0 bad, 0
+duplicates) & 2.3 \\
+02\_eda & All EDA aggregations (Spark SQL) & 3.4 \\
+03\_model & Fit and evaluate A, B, C (Naive Bayes) and G (logistic
+regression); save model to S3 & 5.1 \\
+04\_gold & Score 1.18M rows, write the star schema, run Q1--Q8 & 3.0 \\
+
+\end{longtable}
+
+The whole pipeline ran on the cluster in \textbf{13.8 minutes}
+(Table~\ref{tbl-cluster}). Every result matched the laptop run: the same
+routing split, the same 783 planted messages, model accuracies of
+85.8\%, 44.2\%, 77.1\%, 88.7\% for A, B, C and G, and the same three
+alert hours. This works because every random choice in the pipeline
+(routing, timestamps, train/holdout split) is seeded or hash-based
+rather than dependent on partitioning.
+
+The cluster was not faster than the laptop: it had 6 cores against the
+laptop's 12, and it read from and wrote to S3 instead of a local disk
+(local ingest took 38 seconds against 136). Its value is that nothing in
+the code is tied to one machine. Adding workers raises the core count
+without changing a line, the data never has to leave S3, and the outputs
+can be queried by other tools. A few engineering choices made this
+possible:
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{No driver-only file paths.} The intent configuration is read
+  with pandas on the driver and distributed as a Spark DataFrame, and
+  query results are written by the driver, so workers never need a file
+  that exists only on the master.
+\item
+  \textbf{Explicit schema and multi-line CSV parsing.} About ten
+  messages contain line breaks; reading line by line would have produced
+  broken rows.
+\item
+  \textbf{Choosing classifiers that suit MLlib.} MLlib's logistic
+  regression took 10--40 seconds per iteration on large training sets
+  because of its dense block computations, so Naive Bayes was used for
+  the sweeps and logistic regression only on the sets that mattered.
+\item
+  \textbf{Window queries on small aggregates.} The monitor's trailing
+  window runs over 672 hourly rows, not over the 1.18M messages, so a
+  single-partition window is cheap.
+\end{itemize}
+
+\section{Discussion and
+Recommendations}\label{discussion-and-recommendations}
+
+\textbf{For the bank:}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Collect real phrasing before generating more data.} Ten
+  thousand real messages beat 1.16 million templated ones. The synthetic
+  generators reproduce a small set of sentences with filler around them;
+  they add volume, not diversity. If synthetic data is used at all, it
+  should be heavily down-weighted, and it should never be used to
+  \emph{evaluate} a model, because it makes a weak model look perfect.
+\item
+  \textbf{Route on confidence.} With a calibrated model, a single
+  threshold gives a clear trade-off: at 0.5, 85\% of real messages are
+  handled automatically at 95.5\% accuracy and 15\% go to a person. The
+  same queue is where new fraud patterns appear first.
+\item
+  \textbf{Monitor the high-risk share, not the count.} A share compared
+  with its own recent history, with a z-score that accounts for quiet
+  hours, catches a burst of fraud complaints without alerting every
+  lunchtime.
+\item
+  \textbf{Keep the tiers in configuration.} Because risk tiers live in
+  \texttt{dim\_intent}, the fraud team can re-tier an intent or add a
+  new one without touching the pipeline.
+\end{enumerate}
+
+\textbf{Limitations.} The arrival times and the fraud incident are
+simulated, so the monitoring result shows that the pipeline \emph{can}
+detect a spike, not that real spikes look like this one. There are no
+customer identifiers, so the pipeline cannot follow a sequence of
+messages from one person (for example, a PIN change followed by an
+unrecognised payment). The unlabeled stream is synthetic, which makes it
+harder than real traffic. The classifiers are bag-of-words models; a
+sentence-embedding model such as the dual encoders of Casanueva et al.
+(2020) would probably raise accuracy further, but at a much higher cost
+per message.
+
+\textbf{Next steps.} With real timestamps, the gold layer could feed a
+Spark Structured Streaming job that computes the same hourly share in
+near-real time. With customer IDs, the fact table could support
+per-customer sequences. And a larger cluster would make it practical to
+train logistic regression, or an embedding model, on far more real
+messages as the review queue labels them.
+
+\section*{References}\label{references}
+\addcontentsline{toc}{section}{References}
+
+\phantomsection\label{refs}
+\begin{CSLReferences}{1}{0}
+\bibitem[\citeproctext]{ref-casanueva_efficient_2020}
+Casanueva, Iñigo, Tadas Temčinas, Daniela Gerz, Matthew Henderson, and
+Ivan Vulić. 2020.
+{``\href{https://aclanthology.org/2020.nlp4convai-1.5}{Efficient Intent
+Detection with Dual Sentence Encoders}.''} In \emph{Proceedings of the
+2nd Workshop on Natural Language Processing for Conversational AI},
+38--45. Association for Computational Linguistics.
+
+\bibitem[\citeproctext]{ref-hendrycks_baseline_2017}
+Hendrycks, Dan, and Kevin Gimpel. 2017. {``A Baseline for Detecting
+Misclassified and Out-of-Distribution Examples in Neural Networks.''} In
+\emph{International Conference on Learning Representations (ICLR)}.
+
+\bibitem[\citeproctext]{ref-kleppmann_designing_2017}
+Kleppmann, Martin. 2017. \emph{Designing Data-Intensive Applications}.
+O'Reilly Media.
+
+\bibitem[\citeproctext]{ref-zaharia_spark_2016}
+Zaharia, Matei, Reynold S. Xin, Patrick Wendell, Tathagata Das, Michael
+Armbrust, Ankur Dave, Xiangrui Meng, et al. 2016. {``Apache Spark: A
+Unified Engine for Big Data Processing.''} In \emph{Communications of
+the ACM}, 59:56--65. 11.
+
+\end{CSLReferences}
+
+
+
+
+\end{document}

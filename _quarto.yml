@@ -1,0 +1,25 @@
+project:
+  type: manuscript
+  output-dir: docs
+  render:
+    - index.qmd
+
+manuscript:
+  article: index.qmd
+
+format:
+  html:
+    toc: true
+    number-sections: true
+    theme: cosmo
+    comments: false
+  pdf:
+    number-sections: true
+    geometry: margin=1in
+    fontsize: 11pt
+    colorlinks: true
+
+execute:
+  echo: false
+  warning: false
+  freeze: auto

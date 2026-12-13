@@ -1,0 +1,206 @@
+---
+title: "Progress Report: Spark Pipeline and Results"
+subtitle: "From Chat Logs to Fraud Signals: Banking77 (DSAN 6000 Final Project)"
+author: "Oluwatosin Ayokunle"
+format:
+  typst:
+    margin:
+      x: 0.9in
+      y: 0.8in
+    fontsize: 10pt
+    section-numbering: "1."
+execute:
+  echo: false
+  warning: false
+jupyter: python3
+---
+
+```{python}
+import pandas as pd
+from pathlib import Path
+from IPython.display import Markdown
+O = Path("../outputs")
+r = pd.read_csv(O / "model/results.csv")
+R = r.set_index("experiment")
+def acc(e): return R.loc[e, "accuracy"]
+def m(e, k): return R.loc[e, k]
+tim = pd.read_csv(O / "local_timings.csv", header=None, names=["step", "seconds"]) if (O / "local_timings.csv").exists() else None
+nov = pd.read_csv(O / "model/novelty.csv") if (O / "model/novelty.csv").exists() else None
+dose = pd.read_csv(O / "model/synthetic_dose.csv") if (O / "model/synthetic_dose.csv").exists() else None
+G = O / "gold"
+```
+
+# Summary
+
+The full Spark pipeline now runs end to end on all **1,175,670 messages**:
+
+> raw CSV log (bronze) → validated, cleaned Parquet (silver) → Spark MLlib intent classifiers → star-schema OLAP tables (gold) → fraud-risk queries
+
+The headline result is about the data, not the model. **A classifier trained on the ~313k synthetic messages reaches `{python} f"{acc('B_syn_only__syn_holdout'):.0%}"` accuracy on held-out synthetic messages but only `{python} f"{acc('B_syn_only__orig_test'):.1%}"` on real, human-written test messages.** A model trained on only the 10k original messages scores `{python} f"{acc('A_orig_only__orig_test'):.1%}"`. Adding *all* the synthetic data to the original data lowers accuracy (`{python} f"{acc('C_combined__orig_test'):.1%}"`), and even a 60k sample lowers it slightly when the classifier is held fixed. **The best model is a logistic regression trained on the original data alone: `{python} f"{acc('G_orig_only_LR__orig_test'):.1%}"` accuracy and `{python} f"{m('G_orig_only_LR__orig_test','high_risk_recall'):.0%}"` recall on the high-risk fraud tier.** Its confidence is well calibrated, which supports a practical human-review rule (Section 4).
+
+# Infrastructure and Runtime
+
+All runs so far use **local Spark 4.1.4** (`local[*]`, 12 cores, 12 GB driver memory, Java 17) on a laptop, reading a mirror of the S3 file. The same scripts run on a cluster without code changes: setting `BANKING77_INPUT` and `BANKING77_DATA` to `s3a://` paths switches all input and output to S3. Setting `SPARK_MASTER=spark://<private-ip>:7077` connects to the HW7 standalone cluster (a master on the main EC2 instance plus worker EC2 instances, with `hadoop-aws` for `s3a://`). `run_cluster.sh` runs every step this way and records its timing. The cluster run is in progress, and its timings and Spark UI screenshots will be added to the final report.
+
+```{python}
+#| label: tbl-time
+#| tbl-colwidths: [20, 65, 15]
+#| tbl-cap: "Wall-clock time per pipeline step (local Spark, 12 cores)."
+base = pd.DataFrame({"step": ["01_ingest", "02_eda", "03_model"],
+                     "seconds": [34, 95, int(r[r.model == "nb"].groupby(r.experiment.str.split("__").str[0]).fit_seconds.first().sum()
+                                             + r[r.experiment == "F_combined_LR_sample__orig_test"].fit_seconds.sum())]})
+fit = r[r.experiment.str.endswith("orig_test")][["experiment", "fit_seconds", "train_rows"]]
+t = pd.concat([base, tim]) if tim is not None else base
+desc = {"01_ingest": "CSV → validated Parquet (1.18M rows)", "02_eda": "All EDA aggregations (Spark SQL)",
+        "03_model": "Model fitting: 5 Naive Bayes fits (5–9 s each) + logistic regression on 70k rows (about 18.5 min)",
+        "04_gold": "Score all rows + build star schema + 5 OLAP queries",
+        "05_novelty": "6 leave-one-intent-out models", "06_synthetic_dose": "13 Naive Bayes fits (dose-response)",
+        "07_lr_extras": "3 logistic-regression fits on 10k rows (G + 2 novelty)"}
+t["what"] = t.step.map(desc)
+t = t.sort_values("step")[["step", "what", "seconds"]]
+t.columns = ["Step", "What it does", "Seconds"]
+Markdown(t.to_markdown(index=False))
+```
+
+Fitting a single Naive Bayes model on 323k rows takes about `{python} f"{m('C_combined__orig_test','fit_seconds'):.0f}"` seconds, because Naive Bayes needs only one aggregation pass over the data.
+
+## Spark engineering notes
+
+- **Explicit schema with `multiLine` CSV parsing.** About 10 messages contain embedded newlines. Reading line by line would split them into broken rows: `wc -l` counts 1,175,681 lines, but there are 1,175,670 records.
+- **Deterministic routing.** Labels are hidden on 70% of synthetic rows using a hash of `msg_id` (`xxhash64`), not `rand()`. The labeled/unlabeled split is therefore identical on every rerun and on any cluster size.
+- **Fail-fast data-quality checks** (unknown intent, empty text, duplicate IDs) run before anything is written to the silver layer.
+- **Choosing a classifier that suits MLlib.** The first plan used multinomial logistic regression for every experiment. MLlib's solver groups rows into blocks and multiplies them as *dense* matrices (rows × features × 77 classes) on every iteration, so one iteration took 10–40 seconds even after the feature space was reduced from about 196k hashed features to 20k learned n-grams. Naive Bayes does one pass over the data, so it was used for the data experiments (A–E and the dose-response curve). Logistic regression was trained only on smaller sets: a 70k sample (F) and the 10k original rows (G). G turned out to be the best model.
+- **Networking.** Local Spark failed with `setsockopt() failed` and broken-pipe errors when the laptop's Wi-Fi address changed. The fix was binding the driver to `127.0.0.1` and using Java NIO for network transport (`spark.{shuffle,rpc}.io.mode=NIO`).
+
+# Modelling Experiments
+
+**Features:** unigram and bigram counts from a learned vocabulary (`CountVectorizer`; up to 8k unigrams and 12k bigrams). **Classifiers:** multinomial Naive Bayes (smoothing 0.1) for the data experiments A–E, and TF-IDF + multinomial logistic regression (L2, λ = 0.001, 30 iterations) for F and G. **Evaluation set:** the 3,076 human-written `orig_test` messages, which no model ever trains on.
+
+```{python}
+#| label: tbl-exp
+#| tbl-colwidths: [34, 8, 12, 10, 10, 13, 13]
+#| tbl-cap: "All experiments are evaluated on the human-written test set unless marked 'synthetic holdout'. High-risk recall is the share of messages from the 6 high-risk intents that the model also places in the high-risk tier."
+names = {"A_orig_only": "A. Original only", "B_syn_only": "B. Synthetic only",
+         "C_combined": "C. Original + synthetic", "D_syn_core": "D. Synthetic, filler removed",
+         "E_combined_core": "E. Orig + syn, filler removed", "F_combined_LR_sample": "F. Orig + 60k syn, log. reg.",
+         "G_orig_only_LR": "G. Original only, log. reg."}
+t = r.copy()
+t["Experiment"] = t.experiment.str.split("__").str[0].map(names) + t.experiment.str.endswith("syn_holdout").map({True: " (synthetic holdout)", False: ""})
+t["Model"] = t.model.map({"nb": "NB", "lr": "LR"})
+t["Train rows"] = t.train_rows.map("{:,}".format)
+for c, k in [("Acc.", "accuracy"), ("Macro-F1", "macro_f1"), ("High-risk recall", "high_risk_recall"), ("High-risk precision", "high_risk_precision")]:
+    t[c] = t[k].map("{:.3f}".format)
+Markdown(t[["Experiment", "Model", "Train rows", "Acc.", "Macro-F1", "High-risk recall", "High-risk precision"]].to_markdown(index=False, disable_numparse=True))
+```
+
+![Accuracy on the human-written test set for each training set.](../outputs/figures/res_experiments.png){#fig-exp width=92%}
+
+![The synthetic-only model scores perfectly on synthetic data it has not seen, and fails on real messages.](../outputs/figures/res_holdout_gap.png){#fig-gap width=85%}
+
+**Findings:**
+
+1. **Synthetic data does not replace real data.** Training on 31× more synthetic rows (B) halves accuracy compared with the original data (A), and high-risk recall falls from `{python} f"{m('A_orig_only__orig_test','high_risk_recall'):.0%}"` to `{python} f"{m('B_syn_only__orig_test','high_risk_recall'):.0%}"`. The bank would miss about 4 in 10 fraud-related messages.
+2. **Testing on synthetic data is misleading.** B and D both score 100% on the synthetic holdout. The EDA showed why: synthetic messages reuse a small pool of core sentences, so held-out rows are near-duplicates of training rows.
+3. **Small doses are neutral; large doses hurt.** Adding all 313k synthetic rows (C) costs about `{python} f"{(acc('A_orig_only__orig_test')-acc('C_combined__orig_test'))*100:.0f}"` accuracy points, because synthetic rows outnumber real ones about 31 to 1 and pull the word distributions towards synthetic phrasing. With logistic regression, adding a 60k sample (F) still scores below the original-only model (G). The classifier mattered more than the data: switching from Naive Bayes to logistic regression gained about `{python} f"{(acc('G_orig_only_LR__orig_test')-acc('A_orig_only__orig_test'))*100:.0f}"` points.
+4. **Filler is not the problem.** Removing the boilerplate sentences (D, E) does not help, and slightly hurts. The intent-bearing core sentences themselves are too narrow (653 word types).
+5. **The fraud tier is easier than full intent classification.** In every experiment, high-risk recall is higher than exact-intent accuracy (e.g. `{python} f"{m('A_orig_only__orig_test','high_risk_recall'):.0%}"` vs. `{python} f"{acc('A_orig_only__orig_test'):.0%}"` for A). Some mistakes swap one high-risk intent for another, which still raises the right alert.
+6. **Logistic regression is calibrated; Naive Bayes is not.** Naive Bayes gives an average confidence of about `{python} f"{m('A_orig_only__orig_test','mean_conf_wrong'):.2f}"` even on its *wrong* answers. Logistic regression (G) averages `{python} f"{m('G_orig_only_LR__orig_test','mean_conf_correct'):.2f}"` on right answers and `{python} f"{m('G_orig_only_LR__orig_test','mean_conf_wrong'):.2f}"` on wrong ones, so its confidence can decide what goes to a human.
+
+```{python}
+#| output: asis
+if "G_orig_only_LR__orig_test" in R.index:
+    g = "G_orig_only_LR__orig_test"
+    print(f"**Fair comparison for F.** Logistic regression trained on the original data only (G) reaches {acc(g):.1%} accuracy "
+          f"(high-risk recall {m(g,'high_risk_recall'):.0%}), compared with {acc('F_combined_LR_sample__orig_test'):.1%} for F. "
+          f"With the classifier held fixed, adding the 60k synthetic sample changes accuracy by "
+          f"{(acc('F_combined_LR_sample__orig_test')-acc(g))*100:+.1f} points.\n")
+```
+
+```{python}
+#| output: asis
+if dose is not None:
+    mix = dose[dose.setting == "mix"].sort_values("ratio")
+    w = dose[dose.setting == "weighted"].sort_values("syn_weight")
+    print("## How much synthetic data is too much?\n")
+    print(f"Mixing in synthetic rows step by step, from 0 to 31 per original row, shows how accuracy changes (@fig-dose). "
+          f"With no synthetic data, accuracy is {mix.accuracy.iloc[0]:.1%}. At a 1:1 mix it is {mix[mix.ratio==1].accuracy.iloc[0]:.1%}, "
+          f"and with all synthetic rows it is {mix.accuracy.iloc[-1]:.1%}. "
+          f"Down-weighting the synthetic rows, so their total weight is 10% to 100% of the original rows' total, gives "
+          + ", ".join(f"{a:.1%}" for a in w.accuracy) + " respectively. At 10% weight the model slightly *beats* the original-only baseline, so a small, down-weighted amount of synthetic data adds a little coverage without swamping the real signal.\n")
+    print("![Accuracy on the human test set vs. amount of synthetic data mixed in.](../outputs/figures/res_dose.png){#fig-dose width=90%}\n")
+```
+
+# Gold Layer: Star Schema and OLAP Queries
+
+The production model, logistic regression on original data (G, chosen automatically as the best macro-F1 on the human test set), scores every message. Its predictions go into `fact_message`, alongside the true label where one is known. `final_intent_id` is the true label if the message is labeled and the model's prediction otherwise. `needs_review` flags predictions with confidence below 0.5, which go to a human labeling queue. That queue is the routing loop that keeps the model up to date.
+
+| Table | Grain | Key columns |
+|---|---|---|
+| `fact_message` | one message | `msg_id`, `source_key`, `intent_id` (NULL if unlabeled), `pred_intent_id`, `pred_conf`, `final_intent_id`, `needs_review` |
+| `dim_intent` | one intent | `intent_id`, `intent_name`, `risk_tier`, `risk_score`, `is_active` |
+| `dim_source` | one source | `source_key`, `source`, `is_original`, `generator` |
+
+: {tbl-colwidths="[18,14,68]"}
+
+```{python}
+#| output: asis
+if (G / "q1_risk_mix.csv").exists():
+    q1 = pd.read_csv(G / "q1_risk_mix.csv"); q2 = pd.read_csv(G / "q2_review_queue.csv"); q4 = pd.read_csv(G / "q4_unlabeled_accuracy.csv")
+    print("**Q1: risk-tier mix of all traffic** (label if known, otherwise prediction):\n")
+    print("The model labels more traffic high-risk than the true share (7.8%), because it over-predicts the high-risk tier on unfamiliar synthetic phrasing. Many of these predictions also fall under the review threshold (Q2).\n")
+    print(q1.rename(columns={"risk_tier": "Tier", "n": "Messages", "pct": "% of traffic", "pct_from_model": "% decided by model"}).to_markdown(index=False, intfmt=","))
+    print("\n\n**Q2: human-review queue among unlabeled messages:**\n")
+    print(q2.rename(columns={"risk_tier": "Predicted tier", "n_unlabeled": "Unlabeled", "n_review": "Sent to review", "pct_review": "% review"}).to_markdown(index=False, intfmt=","))
+    print("\n\n**Q4: accuracy on the unlabeled stream, by generator** (measurable only because this is a simulation):\n")
+    q4["accuracy"] = (q4.accuracy * 100).map("{:.1f}%".format); q4["mean_conf"] = q4.mean_conf.round(3)
+    print(q4.rename(columns={"generator": "Generator", "n": "Unlabeled messages", "accuracy": "Accuracy", "mean_conf": "Mean confidence"}).to_markdown(index=False, intfmt=","))
+    print(f"\n\nThe simulated unlabeled stream contains only *synthetic* messages, which are longer and phrased differently from the real messages the model was trained on. "
+          f"The production model gets only {(q4.n*q4.accuracy.str.rstrip('%').astype(float)).sum()/q4.n.sum():.0f}% of them right. This is the mirror image of finding 2: a distribution shift in the other direction. "
+          f"The review rule handles it: {q2.n_review.sum()/q2.n_unlabeled.sum():.0%} of the stream is routed to human review (Q2), so the uncertain predictions are not trusted blindly. "
+          "To see what the rule does on **real** traffic, Q5 applies it to the human-written test messages.\n")
+    q5 = pd.read_csv(G / "q5_review_on_human.csv")
+    low = q5[q5.conf_band.str[0].isin(["a", "b"])]; hi = q5[~q5.conf_band.str[0].isin(["a", "b"])]
+    q5["conf_band"] = q5.conf_band.str[2:]
+    print("**Q5: accuracy by model confidence on human-written messages:**\n")
+    q5["accuracy"] = (q5.accuracy * 100).map("{:.1f}%".format)
+    print(q5.rename(columns={"conf_band": "Confidence", "n": "Messages", "accuracy": "Accuracy"}).to_markdown(index=False, intfmt=","))
+    print(f"\n\nConfidence is well calibrated. With the 0.5 review threshold, {low.n.sum()/q5.n.sum():.0%} of real messages go to a human "
+          f"(model accuracy on those is only {(low.n*low.accuracy).sum()/low.n.sum():.0%}). The remaining {hi.n.sum()/q5.n.sum():.0%} are handled "
+          f"automatically at **{(hi.n*hi.accuracy).sum()/hi.n.sum():.1%} accuracy**.")
+```
+
+# New-Intent Detection
+
+```{python}
+#| output: asis
+if nov is not None:
+    n5 = nov[nov.threshold == 0.5]
+    print(f"To test whether the pipeline could notice a *new* kind of fraud message, each of the 6 high-risk intents was removed from training in turn. "
+          f"The model then scored the human test set, and we checked whether low confidence flags the unseen intent. "
+          f"Mean AUROC (confidence as a novelty score) was **{n5.auroc.mean():.2f}**. At a 0.5 confidence threshold, on average "
+          f"{n5.new_flagged.mean():.0%} of unseen-intent messages were flagged for review, compared with {n5.seen_flagged.mean():.0%} of seen-intent messages.\n")
+    t = n5[["held_out", "auroc", "new_flagged", "seen_flagged", "new_mean_conf", "seen_mean_conf"]].copy()
+    t.columns = ["Held-out intent (NB)", "AUROC", "Unseen flagged", "Seen flagged", "Conf. unseen", "Conf. seen"]
+    print(t.to_markdown(index=False, floatfmt=".2f"))
+    print("\n: {tbl-colwidths=\"[40,12,12,12,12,12]\"}\n")
+    print("\n\nNaive Bayes is a weak novelty detector: it stays confident (mean confidence about 0.85) even on an intent it has never seen.")
+    lrn = O / "model/novelty_lr.csv"
+    if lrn.exists():
+        l5 = pd.read_csv(lrn); l5 = l5[l5.threshold == 0.5]
+        print(" Repeating the test with logistic regression on the original data gives:\n")
+        t = l5[["held_out", "auroc", "new_flagged", "seen_flagged", "new_mean_conf", "seen_mean_conf"]].copy()
+        t.columns = ["Held-out intent (LR)", "AUROC", "Unseen flagged", "Seen flagged", "Conf. unseen", "Conf. seen"]
+        print(t.to_markdown(index=False, floatfmt=".2f"))
+        print("\n: {tbl-colwidths=\"[40,12,12,12,12,12]\"}\n")
+        print(f"\nLogistic regression is a much better novelty detector: AUROC {l5.auroc.min():.2f}–{l5.auroc.max():.2f}. "
+              f"At the same 0.5 threshold it routes {l5.new_flagged.min():.0%}–{l5.new_flagged.max():.0%} of messages about a never-seen fraud intent to human review, "
+              f"at the cost of also reviewing about {l5.seen_flagged.mean():.0%} of known-intent messages. "
+              "This answers the vignette's question about new intents. The bank does not need to predict new fraud types in advance: "
+              "low-confidence messages pile up in the review queue, analysts spot the new pattern, and adding it is one new row in `dim_intent` plus a retrain.")
+```
+
+# Next Steps (Final Report)
+
+1. **Cluster run.** Run `run_cluster.sh` on the HW7 master/worker cluster against `s3a://`, and compare its per-step timings and Spark UI screenshots with the local run.
+2. **Novelty handling.** Turn the confidence threshold into the "new intent" path in the routing design.
+3. **Write-up.** Turn these results into the Quarto Manuscript, with recommendations for the bank.

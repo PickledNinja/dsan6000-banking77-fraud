@@ -1,0 +1,26 @@
+# environment and data (data lives on S3; see README)
+.env/
+data/
+__pycache__/
+.quarto/
+.DS_Store
+*_files/
+
+# cluster transfer archives
+cluster_bundle.zip
+cluster_results.tar.gz
+
+# course pages and old template skeleton
+Banking77 Fraud Detection – DSAN 6000_ Big Data and Cloud Computing.html
+Final Project_ Datasets and Timeline – DSAN 6000_ Big Data and Cloud Computing.html
+site/
+docs/index.out.ipynb
+docs/index-preview.html
+
+# Quarto build leftovers outside docs/
+/index.html
+/index.tex
+/index-preview.html
+/index.*ipynb
+/index_files/
+/site_libs/

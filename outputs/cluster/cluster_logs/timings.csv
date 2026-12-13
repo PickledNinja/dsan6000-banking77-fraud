@@ -1,0 +1,5 @@
+step,seconds
+01_ingest,136
+02_eda,205
+03_model,308
+04_gold,177

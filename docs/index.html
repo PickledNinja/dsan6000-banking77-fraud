@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.8.27">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Oluwatosin Ayokunle">
+<meta name="keywords" content="Apache Spark, intent classification, synthetic data, fraud detection, medallion architecture">
+
+<title>From Chat Logs to Fraud Signals</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+  margin-bottom: 0em;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/axe/axe-check.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-ed96de9b727972fe78a7b5d16c58bf87.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-a74871fe4945b66d259aafc266475145.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script src="site_libs/quarto-contrib/glightbox/glightbox.min.js"></script>
+<link href="site_libs/quarto-contrib/glightbox/glightbox.min.css" rel="stylesheet">
+<link href="site_libs/quarto-contrib/glightbox/lightbox.css" rel="stylesheet">
+
+
+<meta name="citation_title" content="From Chat Logs to Fraud Signals">
+<meta name="citation_abstract" content="A bank&amp;amp;#039;s support chatbot receives a constant stream of customer messages. Some of them — a stolen card, a payment the customer does not recognise — are early fraud signals that should reach a fraud team quickly. Using the expanded Banking77 dataset (1,175,670 messages, of which 98.9% are synthetic), I built a PySpark medallion pipeline: a raw CSV log on S3 (bronze) is validated and cleaned into partitioned Parquet (silver), classified into 77 intents with Spark MLlib, and loaded into a star schema (gold) that maps every intent to a fraud-risk tier. The main finding concerns the data rather than the model: a classifier trained on the synthetic messages scores 100% on held-out synthetic messages but only 44% on real ones, and every additional dose of synthetic data reduced accuracy on real messages. The best model, a logistic regression trained on the 10k original messages alone, reaches 88.7% accuracy and 92.5% recall on the high-risk tier. Its confidence is well calibrated: a 0.5 threshold automates 85% of real traffic at 95.5% accuracy, and the same threshold flags 65–78% of messages from a fraud intent the model has never seen. Because the dataset has no timestamps, I simulated realistic arrival times and planted one fraud incident; an hourly monitor in the gold layer flags exactly the three incident hours with no false alarms. The same code ran unchanged on a laptop and on a three-worker Spark cluster reading from and writing to S3, with identical results.
+">
+<meta name="citation_keywords" content="Apache Spark,intent classification,synthetic data,fraud detection,medallion architecture">
+<meta name="citation_author" content="Oluwatosin Ayokunle">
+<meta name="citation_language" content="en">
+<meta name="citation_reference" content="citation_title=Efficient intent detection with dual sentence encoders;,citation_author=Iñigo Casanueva;,citation_author=Tadas Temčinas;,citation_author=Daniela Gerz;,citation_author=Matthew Henderson;,citation_author=Ivan Vulić;,citation_publication_date=2020;,citation_cover_date=2020;,citation_year=2020;,citation_fulltext_html_url=https://aclanthology.org/2020.nlp4convai-1.5;,citation_conference_title=Proceedings of the 2nd workshop on natural language processing for conversational AI;,citation_conference=Association for Computational Linguistics;">
+<meta name="citation_reference" content="citation_title=Apache spark: A unified engine for big data processing;,citation_author=Matei Zaharia;,citation_author=Reynold S. Xin;,citation_author=Patrick Wendell;,citation_author=Tathagata Das;,citation_author=Michael Armbrust;,citation_author=Ankur Dave;,citation_author=Xiangrui Meng;,citation_author=Josh Rosen;,citation_author=Shivaram Venkataraman;,citation_author=Michael J. Franklin;,citation_author=Ali Ghodsi;,citation_author=Joseph Gonzalez;,citation_author=Scott Shenker;,citation_author=Ion Stoica;,citation_publication_date=2016;,citation_cover_date=2016;,citation_year=2016;,citation_volume=59;,citation_conference_title=Communications of the ACM;">
+<meta name="citation_reference" content="citation_title=A baseline for detecting misclassified and out-of-distribution examples in neural networks;,citation_author=Dan Hendrycks;,citation_author=Kevin Gimpel;,citation_publication_date=2017;,citation_cover_date=2017;,citation_year=2017;,citation_conference_title=International conference on learning representations (ICLR);">
+<meta name="citation_reference" content="citation_title=Designing data-intensive applications;,citation_author=Martin Kleppmann;,citation_publication_date=2017;,citation_cover_date=2017;,citation_year=2017;">
+</head>
+
+<body class="quarto-light">
+
+<header id="title-block-header" class="quarto-title-block default toc-left page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">From Chat Logs to Fraud Signals</h1>
+            <p class="subtitle lead">A Spark OLTP-to-OLAP pipeline for fraud-risk routing on 1.2 million Banking77 messages</p>
+          </div>
+
+    
+    <div class="quarto-title-meta-container">
+      <div class="quarto-title-meta-column-start">
+            <div class="quarto-title-meta-author">
+          <div class="quarto-title-meta-heading">Author</div>
+          <div class="quarto-title-meta-heading">Affiliation</div>
+          
+                <div class="quarto-title-meta-contents">
+            <p class="author">Oluwatosin Ayokunle </p>
+          </div>
+                <div class="quarto-title-meta-contents">
+                    <p class="affiliation">
+                        Georgetown University, DSAN 6000 (Big Data and Cloud Computing)
+                      </p>
+                  </div>
+                    </div>
+        
+        <div class="quarto-title-meta">
+
+                      
+          
+                
+              </div>
+      </div>
+      <div class="quarto-title-meta-column-end quarto-other-formats-target">
+      <div class="quarto-alternate-formats"><div class="quarto-title-meta-heading">Other Formats</div><div class="quarto-title-meta-contents"><p><a href="index.pdf"><i class="bi bi-file-pdf"></i>PDF</a></p></div></div></div>
+    </div>
+
+    <div>
+      <div class="abstract">
+        <div class="block-title">Abstract</div>
+        <p>A bank’s support chatbot receives a constant stream of customer messages. Some of them — a stolen card, a payment the customer does not recognise — are early fraud signals that should reach a fraud team quickly. Using the expanded Banking77 dataset (1,175,670 messages, of which 98.9% are synthetic), I built a PySpark medallion pipeline: a raw CSV log on S3 (bronze) is validated and cleaned into partitioned Parquet (silver), classified into 77 intents with Spark MLlib, and loaded into a star schema (gold) that maps every intent to a fraud-risk tier. The main finding concerns the data rather than the model: a classifier trained on the synthetic messages scores 100% on held-out synthetic messages but only 44% on real ones, and every additional dose of synthetic data reduced accuracy on real messages. The best model, a logistic regression trained on the 10k original messages alone, reaches 88.7% accuracy and 92.5% recall on the high-risk tier. Its confidence is well calibrated: a 0.5 threshold automates 85% of real traffic at 95.5% accuracy, and the same threshold flags 65–78% of messages from a fraud intent the model has never seen. Because the dataset has no timestamps, I simulated realistic arrival times and planted one fraud incident; an hourly monitor in the gold layer flags exactly the three incident hours with no false alarms. The same code ran unchanged on a laptop and on a three-worker Spark cluster reading from and writing to S3, with identical results.</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="keywords">
+        <div class="block-title">Keywords</div>
+        <p>Apache Spark, intent classification, synthetic data, fraud detection, medallion architecture</p>
+      </div>
+    </div>
+
+    <div class="quarto-other-links-text-target">
+    </div>  </div>
+</header><div id="quarto-content" class="page-columns page-rows-contents page-layout-article toc-left">
+<div id="quarto-sidebar-toc-left" class="sidebar toc-left">
+  <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#introduction" id="toc-introduction" class="nav-link active" data-scroll-target="#introduction"><span class="header-section-number">1</span> Introduction</a></li>
+  <li><a href="#data" id="toc-data" class="nav-link" data-scroll-target="#data"><span class="header-section-number">2</span> Data</a></li>
+  <li><a href="#methods" id="toc-methods" class="nav-link" data-scroll-target="#methods"><span class="header-section-number">3</span> Methods</a>
+  <ul class="collapse">
+  <li><a href="#pipeline-architecture" id="toc-pipeline-architecture" class="nav-link" data-scroll-target="#pipeline-architecture"><span class="header-section-number">3.1</span> Pipeline architecture</a></li>
+  <li><a href="#models" id="toc-models" class="nav-link" data-scroll-target="#models"><span class="header-section-number">3.2</span> Models</a></li>
+  <li><a href="#infrastructure" id="toc-infrastructure" class="nav-link" data-scroll-target="#infrastructure"><span class="header-section-number">3.3</span> Infrastructure</a></li>
+  </ul></li>
+  <li><a href="#results" id="toc-results" class="nav-link" data-scroll-target="#results"><span class="header-section-number">4</span> Results</a>
+  <ul class="collapse">
+  <li><a href="#synthetic-data-does-not-substitute-for-real-data" id="toc-synthetic-data-does-not-substitute-for-real-data" class="nav-link" data-scroll-target="#synthetic-data-does-not-substitute-for-real-data"><span class="header-section-number">4.1</span> Synthetic data does not substitute for real data</a></li>
+  <li><a href="#confidence-as-an-operational-control" id="toc-confidence-as-an-operational-control" class="nav-link" data-scroll-target="#confidence-as-an-operational-control"><span class="header-section-number">4.2</span> Confidence as an operational control</a></li>
+  <li><a href="#the-gold-layer-on-the-unlabeled-stream" id="toc-the-gold-layer-on-the-unlabeled-stream" class="nav-link" data-scroll-target="#the-gold-layer-on-the-unlabeled-stream"><span class="header-section-number">4.3</span> The gold layer on the unlabeled stream</a></li>
+  <li><a href="#hourly-fraud-monitoring" id="toc-hourly-fraud-monitoring" class="nav-link" data-scroll-target="#hourly-fraud-monitoring"><span class="header-section-number">4.4</span> Hourly fraud monitoring</a></li>
+  <li><a href="#running-at-scale" id="toc-running-at-scale" class="nav-link" data-scroll-target="#running-at-scale"><span class="header-section-number">4.5</span> Running at scale</a></li>
+  </ul></li>
+  <li><a href="#discussion-and-recommendations" id="toc-discussion-and-recommendations" class="nav-link" data-scroll-target="#discussion-and-recommendations"><span class="header-section-number">5</span> Discussion and Recommendations</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
+  </ul>
+<div class="quarto-alternate-notebooks"><h2>Notebooks</h2><ul><li><a href="index-preview.html"><i class="bi bi-journal-code"></i>Article Notebook</a></li></ul></div></nav>
+</div>
+<div id="quarto-margin-sidebar" class="sidebar margin-sidebar zindex-bottom">
+</div>
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+
+
+
+  
+
+
+<section id="introduction" class="level1" data-number="1">
+<h1 data-number="1"><span class="header-section-number">1</span> Introduction</h1>
+<p>Banks increasingly answer customers through chat. Every message lands in an operational (OLTP) log, and a small share of them are fraud signals: <em>“someone used my card without permission”</em>, <em>“there is a payment I don’t recognise”</em>, <em>“my phone was stolen”</em>. Routing those messages to a fraud team quickly matters, but the log is large, mostly unlabeled, and growing. This project treats the problem as a data-engineering and analytics question as much as a modelling one:</p>
+<ol type="1">
+<li><strong>Can a model built in Spark recognise the intent of a message, and therefore its fraud-risk tier, on real customer text?</strong></li>
+<li><strong>Does a large synthetic expansion of the data help?</strong> The expanded Banking77 release adds 1.16 million generated messages to roughly 13,000 human-written ones.</li>
+<li><strong>How should predictions be operationalised?</strong> Which messages can be handled automatically, which need a person, and how would a bank notice a new kind of fraud or a sudden wave of it?</li>
+<li><strong>Does the pipeline scale out?</strong> Can the same code run on a laptop and on a Spark cluster backed by S3?</li>
+</ol>
+<p>Banking77 <span class="citation" data-cites="casanueva_efficient_2020">(<a href="#ref-casanueva_efficient_2020" role="doc-biblioref">Casanueva et al. 2020</a>)</span> is a standard intent-detection benchmark of 77 fine-grained banking intents. I keep the task as intent classification and add a business layer on top: a configuration table assigns each intent to a fraud-risk tier — <strong>6 high</strong> (e.g.&nbsp;<code>compromised_card</code>, <code>card_payment_not_recognised</code>, <code>lost_or_stolen_card</code>), <strong>13 elevated</strong> (identity verification, PIN and passcode problems, duplicate charges) and <strong>58 low</strong> — so that a prediction becomes a routing decision. Spark <span class="citation" data-cites="zaharia_spark_2016">(<a href="#ref-zaharia_spark_2016" role="doc-biblioref">Zaharia et al. 2016</a>)</span> does all the data processing, modelling and querying.</p>
+</section>
+<section id="data" class="level1" data-number="2">
+<h1 data-number="2"><span class="header-section-number">2</span> Data</h1>
+<div class="cell" data-execution_count="2">
+<div id="tbl-source" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="2">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-source-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Messages by source. Only the two <code>orig_</code> sources are written by real customers.
+</figcaption>
+<div aria-describedby="tbl-source-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="2">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 36%">
+<col style="width: 14%">
+<col style="width: 29%">
+<col style="width: 19%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Source</th>
+<th style="text-align: right;">Messages</th>
+<th style="text-align: right;">Labeled after routing</th>
+<th style="text-align: right;">Median words</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">synthetic_fresh_2026</td>
+<td style="text-align: right;">385,000</td>
+<td style="text-align: right;">115,355</td>
+<td style="text-align: right;">43</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">synthetic_natural_augmented</td>
+<td style="text-align: right;">384,941</td>
+<td style="text-align: right;">115,398</td>
+<td style="text-align: right;">30</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">synthetic_natural_expanded_5k</td>
+<td style="text-align: right;">308,000</td>
+<td style="text-align: right;">92,021</td>
+<td style="text-align: right;">41</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">synthetic_natural_expanded</td>
+<td style="text-align: right;">77,000</td>
+<td style="text-align: right;">23,086</td>
+<td style="text-align: right;">29</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">orig_train</td>
+<td style="text-align: right;">9,993</td>
+<td style="text-align: right;">9,993</td>
+<td style="text-align: right;">10</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">synthetic_v3</td>
+<td style="text-align: right;">7,660</td>
+<td style="text-align: right;">2,254</td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">orig_test</td>
+<td style="text-align: right;">3,076</td>
+<td style="text-align: right;">3,076</td>
+<td style="text-align: right;">9</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+<a class="quarto-notebook-link" id="nblink-1" href="index-preview.html">Source: Article Notebook</a></div>
+<p>The dataset is a single 295 MB CSV on S3 (<code>s3a://dsan6000-final/banking77/banking77_expanded.csv</code>) with four columns: <code>text</code>, <code>label</code>, <code>label_text</code> and <code>source</code>. It holds <strong>1,175,670 messages</strong>. Only 13,069 (1.1%) are human-written: the original training split (9,993) and test split (3,076). The rest come from five synthetic generators (<a href="#tbl-source" class="quarto-xref">Table&nbsp;1</a>). The intents are balanced at about 15,200 messages each. There are no timestamps, customer identifiers or transaction amounts, so every signal must come from the text.</p>
+<p>The exploratory analysis, all in Spark SQL, found three things that shaped the rest of the project:</p>
+<ul>
+<li><strong>The synthetic messages are padded with filler.</strong> Splitting messages into sentences and counting how many intents each sentence appears in separates generic filler (in at least 40 of 77 intents, such as <em>“Thanks.”</em> or <em>“It’s getting frustrating.”</em>) from intent-bearing sentences. 73% of all synthetic sentences are filler, and 99.8% of synthetic messages contain some. Synthetic messages are three to four times longer than real ones (median 29–43 words against 9–10).</li>
+<li><strong>The synthetic vocabulary is narrow.</strong> The 1.16M synthetic messages use only <strong>653 distinct words</strong>, against 2,385 in the 10k original training messages. Of the 1,440 word types in the original test set, 899 never occur in any synthetic message, compared with 216 missing from the original training set (<a href="#fig-vocab" class="quarto-xref">Figure&nbsp;1</a>).</li>
+<li><strong>There is no leakage.</strong> Only 2 of the 3,073 test messages appear verbatim inside synthetic text, so “train on synthetic, test on real” is a fair experiment.</li>
+</ul>
+<div id="fig-vocab" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-vocab-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<a href="outputs/figures/eda_vocab.png" class="lightbox" data-gallery="quarto-lightbox-gallery-1" title="Figure&nbsp;1: Distinct word types per subset. The synthetic data is large but uses far fewer words than the small human-written sets."><img src="outputs/figures/eda_vocab.png" class="img-fluid figure-img" style="width:80.0%"></a>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-vocab-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Distinct word types per subset. The synthetic data is large but uses far fewer words than the small human-written sets.
+</figcaption>
+</figure>
+</div>
+<div id="fig-filler" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-filler-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<a href="outputs/figures/eda_filler.png" class="lightbox" data-gallery="quarto-lightbox-gallery-2" title="Figure&nbsp;2: The most frequent filler sentences in the synthetic data. None carries information about the intent."><img src="outputs/figures/eda_filler.png" class="img-fluid figure-img" style="width:85.0%"></a>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-filler-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: The most frequent filler sentences in the synthetic data. None carries information about the intent.
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="methods" class="level1" data-number="3">
+<h1 data-number="3"><span class="header-section-number">3</span> Methods</h1>
+<section id="pipeline-architecture" class="level2" data-number="3.1">
+<h2 data-number="3.1" class="anchored" data-anchor-id="pipeline-architecture"><span class="header-section-number">3.1</span> Pipeline architecture</h2>
+<p>The pipeline follows the medallion pattern, a common way to move data from an operational log to analytical tables <span class="citation" data-cites="kleppmann_designing_2017">(<a href="#ref-kleppmann_designing_2017" role="doc-biblioref">Kleppmann 2017</a>)</span>. Each layer is rebuilt from the one before it, so everything can be reproduced from the raw file.</p>
+<div id="tbl-layers" class="quarto-float quarto-figure quarto-figure-center anchored" data-tbl-colwidths="[12,70,18]">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-layers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Pipeline layers. All code is in <code>src/</code>.
+</figcaption>
+<div aria-describedby="tbl-layers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 12%">
+<col style="width: 70%">
+<col style="width: 18%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Layer</th>
+<th>Contents</th>
+<th>Script</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Bronze</strong></td>
+<td>The raw CSV on S3, never modified</td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td><strong>Silver</strong></td>
+<td>Parquet partitioned by <code>source</code>: explicit schema, multi-line CSV parsing, cleaned text, a hashed <code>msg_id</code>, length features, the routing flag <code>is_labeled</code> and a simulated <code>event_ts</code>. Fail-fast checks for unknown intents, empty text, missing timestamps and duplicate IDs</td>
+<td><code>01_ingest.py</code></td>
+</tr>
+<tr class="odd">
+<td><strong>EDA</strong></td>
+<td>Spark SQL aggregations over silver</td>
+<td><code>02_eda.py</code></td>
+</tr>
+<tr class="even">
+<td><strong>Model</strong></td>
+<td>Spark MLlib pipelines trained and evaluated on several training sets</td>
+<td><code>03_model.py</code></td>
+</tr>
+<tr class="odd">
+<td><strong>Gold</strong></td>
+<td>Star schema (<code>fact_message</code>, <code>dim_intent</code>, <code>dim_source</code>, <code>dim_time</code>) plus OLAP queries, including the hourly monitor</td>
+<td><code>04_gold.py</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><strong>Simulating production routing.</strong> In production most messages arrive without a label. To reproduce that, the silver step hides the label on 70% of synthetic rows. The choice is a deterministic hash of <code>msg_id</code> (<code>xxhash64</code> with a fixed seed), not <code>rand()</code>, so the split is identical on every run and every cluster size. The true label is kept in a separate column that is used only to grade the model.</p>
+<p><strong>Simulating arrival times.</strong> Banking77 has no timestamps, so with the instructor’s approval the silver step attaches a simulated <code>event_ts</code> over four weeks (2–29 November 2026). Following the instructor’s advice, the arrivals are <em>not</em> spread evenly: each message draws an hour slot from a distribution with a daily profile (quiet overnight, lunchtime and evening peaks), a weekly profile (Monday busiest, weekends about 30% quieter) and log-normal day-to-day variation. The draw again uses hashes of <code>msg_id</code>, through a broadcast inverse-CDF lookup table, so it runs as a Spark join with no Python UDFs. On top of that, <strong>one fraud incident is planted</strong>: 2.5% of the <code>compromised_card</code> and <code>card_payment_not_recognised</code> messages (783 messages) are moved into Thursday 19 November, 14:00–17:00, as if a merchant breach had caused a wave of complaints. Those rows are flagged for evaluation only.</p>
+</section>
+<section id="models" class="level2" data-number="3.2">
+<h2 data-number="3.2" class="anchored" data-anchor-id="models"><span class="header-section-number">3.2</span> Models</h2>
+<p>The features are word and two-word counts from a learned vocabulary (<code>CountVectorizer</code>, up to 8,000 unigrams and 12,000 bigrams). Two Spark MLlib classifiers were used:</p>
+<ul>
+<li><strong>Multinomial Naive Bayes</strong> (smoothing 0.1) on raw counts. It needs a single aggregation pass, so it was used for the data experiments.</li>
+<li><strong>Multinomial logistic regression</strong> on TF-IDF features (L2 penalty 0.001, 30 iterations). It is more accurate and better calibrated, but MLlib’s solver multiplies dense blocks of rows × features × 77 classes on every iteration, so it was trained on smaller sets.</li>
+</ul>
+<p>Every model is evaluated on the <strong>3,076 human-written test messages</strong>, which no model trains on. The metrics are accuracy, macro-F1, and recall and precision on the high-risk tier (does a message from one of the six high-risk intents get a high-risk prediction?).</p>
+</section>
+<section id="infrastructure" class="level2" data-number="3.3">
+<h2 data-number="3.3" class="anchored" data-anchor-id="infrastructure"><span class="header-section-number">3.3</span> Infrastructure</h2>
+<p>The same scripts run in two environments, selected only by environment variables (<code>run_cluster.sh</code>):</p>
+<ul>
+<li><strong>Laptop:</strong> PySpark 4.1 in <code>local[*]</code> mode, 12 cores, 12 GB driver memory, reading a local copy of the CSV.</li>
+<li><strong>Cluster:</strong> the Spark 4.3 standalone cluster from HW7 on AWS: a master on the main EC2 instance plus three workers with two cores each (12 GB of executor memory in total). Input is read from S3 and all silver, gold and model outputs are written to a project S3 bucket through <code>s3a://</code> (<code>hadoop-aws</code> 3.5.0). The cluster run trained the four models that matter for the conclusions (A, B, C, G); the remaining experiments ran locally.</li>
+</ul>
+</section>
+</section>
+<section id="results" class="level1" data-number="4">
+<h1 data-number="4"><span class="header-section-number">4</span> Results</h1>
+<section id="synthetic-data-does-not-substitute-for-real-data" class="level2" data-number="4.1">
+<h2 data-number="4.1" class="anchored" data-anchor-id="synthetic-data-does-not-substitute-for-real-data"><span class="header-section-number">4.1</span> Synthetic data does not substitute for real data</h2>
+<div class="cell" data-execution_count="3">
+<div id="tbl-exp" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="3">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-exp-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Experiments, evaluated on the human-written test set unless marked as the synthetic holdout. NB = Naive Bayes, LR = logistic regression.
+</figcaption>
+<div aria-describedby="tbl-exp-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="3">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 35%">
+<col style="width: 6%">
+<col style="width: 9%">
+<col style="width: 8%">
+<col style="width: 8%">
+<col style="width: 14%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Experiment</th>
+<th style="text-align: left;">Model</th>
+<th style="text-align: left;">Train rows</th>
+<th style="text-align: left;">Accuracy</th>
+<th style="text-align: left;">Macro-F1</th>
+<th style="text-align: left;">High-risk recall</th>
+<th style="text-align: left;">High-risk precision</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">A. Original only</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">9,993</td>
+<td style="text-align: left;">0.858</td>
+<td style="text-align: left;">0.857</td>
+<td style="text-align: left;">0.929</td>
+<td style="text-align: left;">0.949</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">B. Synthetic only</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">313,279</td>
+<td style="text-align: left;">0.441</td>
+<td style="text-align: left;">0.438</td>
+<td style="text-align: left;">0.604</td>
+<td style="text-align: left;">0.747</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">B. Synthetic only (synthetic holdout)</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">313,279</td>
+<td style="text-align: left;">1.000</td>
+<td style="text-align: left;">1.000</td>
+<td style="text-align: left;">1.000</td>
+<td style="text-align: left;">1.000</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">C. Original + synthetic</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">323,272</td>
+<td style="text-align: left;">0.771</td>
+<td style="text-align: left;">0.770</td>
+<td style="text-align: left;">0.904</td>
+<td style="text-align: left;">0.943</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">D. Synthetic, filler removed</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">313,279</td>
+<td style="text-align: left;">0.404</td>
+<td style="text-align: left;">0.400</td>
+<td style="text-align: left;">0.592</td>
+<td style="text-align: left;">0.696</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">D. Synthetic, filler removed (synthetic holdout)</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">313,279</td>
+<td style="text-align: left;">1.000</td>
+<td style="text-align: left;">1.000</td>
+<td style="text-align: left;">1.000</td>
+<td style="text-align: left;">1.000</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">E. Original + synthetic, filler removed</td>
+<td style="text-align: left;">NB</td>
+<td style="text-align: left;">323,272</td>
+<td style="text-align: left;">0.737</td>
+<td style="text-align: left;">0.736</td>
+<td style="text-align: left;">0.887</td>
+<td style="text-align: left;">0.930</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">F. Original + 60k synthetic</td>
+<td style="text-align: left;">LR</td>
+<td style="text-align: left;">69,562</td>
+<td style="text-align: left;">0.873</td>
+<td style="text-align: left;">0.873</td>
+<td style="text-align: left;">0.938</td>
+<td style="text-align: left;">0.953</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">G. Original only</td>
+<td style="text-align: left;">LR</td>
+<td style="text-align: left;">9,993</td>
+<td style="text-align: left;">0.887</td>
+<td style="text-align: left;">0.887</td>
+<td style="text-align: left;">0.925</td>
+<td style="text-align: left;">0.965</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p><a href="#tbl-exp" class="quarto-xref">Table&nbsp;3</a> and <a href="#fig-exp" class="quarto-xref">Figure&nbsp;3</a> show the central result. A Naive Bayes model trained only on synthetic data (B) scores <strong>100%</strong> on held-out synthetic messages but <strong>44.1%</strong> on human-written ones. Its high-risk recall falls to 60%, so it would miss about four in ten fraud-related messages. Testing on synthetic data would have hidden this completely, because held-out synthetic rows are near-duplicates of training rows.</p>
+<p>Removing the filler sentences does not fix the problem (D: 40.4%). The intent-bearing sentences themselves are too repetitive to teach the model how real customers write.</p>
+<div id="fig-exp" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-exp-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<a href="outputs/figures/res_experiments.png" class="lightbox" data-gallery="quarto-lightbox-gallery-3" title="Figure&nbsp;3: Accuracy on the human-written test set for each training set. Blue: original data only; orange: synthetic only; green: both."><img src="outputs/figures/res_experiments.png" class="img-fluid figure-img" style="width:92.0%"></a>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-exp-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: Accuracy on the human-written test set for each training set. Blue: original data only; orange: synthetic only; green: both.
+</figcaption>
+</figure>
+</div>
+<p>Adding synthetic data to the real data also hurts. With Naive Bayes, adding all 313k labeled synthetic rows lowers accuracy from 85.8% to 77.1%. A dose-response sweep (<a href="#fig-dose" class="quarto-xref">Figure&nbsp;4</a>) shows that the decline is steady: accuracy falls at every step from 0 to 31 synthetic rows per original row. Down-weighting the synthetic rows so that together they count for only 10% of the original rows gives 86.5%, a small gain over the original-only baseline, but nothing like the improvement one would expect from 30 times more data. With the classifier held fixed, logistic regression on the original data (G, 88.7%) also beats the same model with a 60k synthetic sample added (F, 87.3%).</p>
+<div id="fig-dose" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-dose-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<a href="outputs/figures/res_dose.png" class="lightbox" data-gallery="quarto-lightbox-gallery-4" title="Figure&nbsp;4: Accuracy on the human test set as more synthetic rows are mixed into the original training data."><img src="outputs/figures/res_dose.png" class="img-fluid figure-img" style="width:85.0%"></a>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dose-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;4: Accuracy on the human test set as more synthetic rows are mixed into the original training data.
+</figcaption>
+</figure>
+</div>
+<p><strong>The best model is G: logistic regression on the 10k original messages</strong>, with 88.7% accuracy, macro-F1 0.887, <strong>92.5% high-risk recall</strong> and 96.5% high-risk precision. It is the production model in the gold layer. In every experiment, high-risk recall is higher than exact-intent accuracy, because some mistakes swap one high-risk intent for another, which still raises the right alert.</p>
+</section>
+<section id="confidence-as-an-operational-control" class="level2" data-number="4.2">
+<h2 data-number="4.2" class="anchored" data-anchor-id="confidence-as-an-operational-control"><span class="header-section-number">4.2</span> Confidence as an operational control</h2>
+<p>A useful routing system must know when it is unsure. Naive Bayes is badly calibrated: it averages 0.81 confidence even on its wrong answers. Logistic regression averages 0.85 on correct answers and 0.44 on wrong ones. <a href="#tbl-conf" class="quarto-xref">Table&nbsp;4</a> shows that its confidence tracks accuracy closely on real messages.</p>
+<div class="cell" data-execution_count="4">
+<div id="tbl-conf" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="4">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-conf-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: Accuracy of the production model by confidence band, on the human-written test set (gold query Q5).
+</figcaption>
+<div aria-describedby="tbl-conf-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="4">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Confidence</th>
+<th style="text-align: right;">Messages</th>
+<th style="text-align: left;">Accuracy</th>
+<th style="text-align: left;">Action at 0.5 threshold</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">&lt;0.3</td>
+<td style="text-align: right;">201</td>
+<td style="text-align: left;">38.3%</td>
+<td style="text-align: left;">Human review</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">0.3-0.5</td>
+<td style="text-align: right;">263</td>
+<td style="text-align: left;">60.1%</td>
+<td style="text-align: left;">Human review</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">0.5-0.7</td>
+<td style="text-align: right;">319</td>
+<td style="text-align: left;">80.9%</td>
+<td style="text-align: left;">Automate</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">0.7-0.9</td>
+<td style="text-align: right;">614</td>
+<td style="text-align: left;">92.3%</td>
+<td style="text-align: left;">Automate</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">&gt;=0.9</td>
+<td style="text-align: right;">1,679</td>
+<td style="text-align: left;">99.4%</td>
+<td style="text-align: left;">Automate</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>A review threshold of 0.5 sends 15% of real messages to a person (the model is right on only 51% of those) and handles the other 85% automatically at <strong>95.5% accuracy</strong>. In the gold layer this is the <code>needs_review</code> flag on <code>fact_message</code>.</p>
+<p><strong>New kinds of fraud.</strong> To test whether the pipeline would notice a fraud pattern it was never trained on, I removed one high-risk intent from training at a time and used low confidence as a novelty score, following the maximum-softmax-probability baseline of <span class="citation" data-cites="hendrycks_baseline_2017">Hendrycks and Gimpel (<a href="#ref-hendrycks_baseline_2017" role="doc-biblioref">2017</a>)</span>. Naive Bayes is a poor novelty detector (mean AUROC 0.68 over the six high-risk intents): it stays confident on messages it has never seen. Logistic regression does much better:</p>
+<div class="cell" data-execution_count="5">
+<div id="tbl-novelty" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="5">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-novelty-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: New-intent detection with logistic regression: one high-risk intent held out of training, 0.5 confidence threshold.
+</figcaption>
+<div aria-describedby="tbl-novelty-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="5">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 21%">
+<col style="width: 9%">
+<col style="width: 35%">
+<col style="width: 34%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Held-out intent</th>
+<th style="text-align: right;">AUROC</th>
+<th style="text-align: left;">Unseen-intent messages flagged</th>
+<th style="text-align: left;">Known-intent messages flagged</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">compromised_card</td>
+<td style="text-align: right;">0.88</td>
+<td style="text-align: left;">65%</td>
+<td style="text-align: left;">15%</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">lost_or_stolen_card</td>
+<td style="text-align: right;">0.90</td>
+<td style="text-align: left;">78%</td>
+<td style="text-align: left;">15%</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>The bank therefore does not need to anticipate new fraud types: messages about a new pattern pile up in the review queue, analysts recognise them, and adding the intent is one new row in <code>dim_intent</code> plus a retrain.</p>
+</section>
+<section id="the-gold-layer-on-the-unlabeled-stream" class="level2" data-number="4.3">
+<h2 data-number="4.3" class="anchored" data-anchor-id="the-gold-layer-on-the-unlabeled-stream"><span class="header-section-number">4.3</span> The gold layer on the unlabeled stream</h2>
+<div class="cell" data-execution_count="6">
+<div id="tbl-unlabeled" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="6">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-unlabeled-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;6: Production model on the simulated unlabeled stream (gold queries Q2 and Q4). Accuracy is measurable only because this is a simulation.
+</figcaption>
+<div aria-describedby="tbl-unlabeled-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="6">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 28%">
+<col style="width: 29%">
+<col style="width: 16%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Generator</th>
+<th style="text-align: right;">Unlabeled messages</th>
+<th style="text-align: left;">Accuracy</th>
+<th style="text-align: right;">Mean confidence</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">fresh_2026</td>
+<td style="text-align: right;">269,645</td>
+<td style="text-align: left;">55.6%</td>
+<td style="text-align: right;">0.62</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">natural_augmented</td>
+<td style="text-align: right;">269,543</td>
+<td style="text-align: left;">58.9%</td>
+<td style="text-align: right;">0.63</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">natural_expanded</td>
+<td style="text-align: right;">53,914</td>
+<td style="text-align: left;">60.9%</td>
+<td style="text-align: right;">0.62</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">natural_expanded_5k</td>
+<td style="text-align: right;">215,979</td>
+<td style="text-align: left;">57.2%</td>
+<td style="text-align: right;">0.62</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">v3</td>
+<td style="text-align: right;">5,406</td>
+<td style="text-align: left;">68.1%</td>
+<td style="text-align: right;">0.64</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>The simulated unlabeled stream contains only synthetic messages, which are long and phrased unlike the real messages the model learned from. The production model is right on only 58% of them (<a href="#tbl-unlabeled" class="quarto-xref">Table&nbsp;6</a>), the mirror image of the first finding. The review rule contains the damage: 39% of the stream is routed to people rather than trusted blindly, compared with 15% of real traffic. A rising review rate is itself a useful signal that incoming messages no longer look like the training data.</p>
+</section>
+<section id="hourly-fraud-monitoring" class="level2" data-number="4.4">
+<h2 data-number="4.4" class="anchored" data-anchor-id="hourly-fraud-monitoring"><span class="header-section-number">4.4</span> Hourly fraud monitoring</h2>
+<p>The gold query Q6 counts, for every hour, the messages whose final intent (the human label when one exists, otherwise the model’s prediction) is in the high-risk tier. It compares the hour’s high-risk <em>share</em> with the share over the trailing seven days (168 hours, current hour excluded) and computes a binomial z-score. An hour with z ≥ 4 raises an alert. Using a share rather than a count means the busy lunchtime and evening hours do not trigger alerts by themselves.</p>
+<div id="fig-monitor" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-monitor-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<a href="outputs/figures/res_monitor.png" class="lightbox" data-gallery="quarto-lightbox-gallery-5" title="Figure&nbsp;5: Top: simulated traffic per hour, with daily peaks and quieter weekends. Bottom: the hourly high-risk share against its trailing 7-day baseline. Orange points are alerts."><img src="outputs/figures/res_monitor.png" class="img-fluid figure-img" style="width:95.0%"></a>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-monitor-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;5: Top: simulated traffic per hour, with daily peaks and quieter weekends. Bottom: the hourly high-risk share against its trailing 7-day baseline. Orange points are alerts.
+</figcaption>
+</figure>
+</div>
+<div class="cell" data-execution_count="7">
+<div id="tbl-alerts" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="7">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-alerts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;7: Hours flagged by the monitor (gold query Q6). <code>Planted</code> is the number of incident messages in that hour, used only for evaluation.
+</figcaption>
+<div aria-describedby="tbl-alerts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="7">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 18%">
+<col style="width: 12%">
+<col style="width: 13%">
+<col style="width: 11%">
+<col style="width: 19%">
+<col style="width: 18%">
+<col style="width: 6%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Hour (UTC)</th>
+<th style="text-align: right;">Messages</th>
+<th style="text-align: right;">High-risk</th>
+<th style="text-align: right;">Planted</th>
+<th style="text-align: left;">High-risk share</th>
+<th style="text-align: left;">7-day baseline</th>
+<th style="text-align: right;">z</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">2026-11-19 14:00</td>
+<td style="text-align: right;">2,342</td>
+<td style="text-align: right;">479</td>
+<td style="text-align: right;">261</td>
+<td style="text-align: left;">20.4%</td>
+<td style="text-align: left;">12.1%</td>
+<td style="text-align: right;">12.4</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">2026-11-19 15:00</td>
+<td style="text-align: right;">2,182</td>
+<td style="text-align: right;">484</td>
+<td style="text-align: right;">273</td>
+<td style="text-align: left;">22.2%</td>
+<td style="text-align: left;">12.2%</td>
+<td style="text-align: right;">14.3</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">2026-11-19 16:00</td>
+<td style="text-align: right;">2,078</td>
+<td style="text-align: right;">413</td>
+<td style="text-align: right;">249</td>
+<td style="text-align: left;">19.9%</td>
+<td style="text-align: left;">12.2%</td>
+<td style="text-align: right;">10.6</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>The monitor raises <strong>3 alerts, all in the planted incident window, and no false alarms</strong>: the highest z-score in any other hour is 3.3. A drill-down query over the alert hours compares each intent’s share with its normal share and puts the two planted intents at the top:</p>
+<div class="cell" data-execution_count="8">
+<div id="tbl-drill" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-execution_count="8">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-drill-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;8: Drill-down for the alert hours (gold query Q8): intents most over-represented compared with their normal share.
+</figcaption>
+<div aria-describedby="tbl-drill-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="8">
+<table class="do-not-create-environment cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 29%">
+<col style="width: 8%">
+<col style="width: 12%">
+<col style="width: 24%">
+<col style="width: 16%">
+<col style="width: 8%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Intent</th>
+<th style="text-align: left;">Tier</th>
+<th style="text-align: right;">Messages</th>
+<th style="text-align: left;">Share in alert hours</th>
+<th style="text-align: left;">Normal share</th>
+<th style="text-align: left;">Lift</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">compromised_card</td>
+<td style="text-align: left;">high</td>
+<td style="text-align: right;">409</td>
+<td style="text-align: left;">6.2%</td>
+<td style="text-align: left;">1.3%</td>
+<td style="text-align: left;">4.9×</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">card_payment_not_recognised</td>
+<td style="text-align: left;">high</td>
+<td style="text-align: right;">414</td>
+<td style="text-align: left;">6.3%</td>
+<td style="text-align: left;">1.9%</td>
+<td style="text-align: left;">3.2×</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">lost_or_stolen_card</td>
+<td style="text-align: left;">high</td>
+<td style="text-align: right;">103</td>
+<td style="text-align: left;">1.6%</td>
+<td style="text-align: left;">1.4%</td>
+<td style="text-align: left;">1.1×</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>Some quiet overnight hours reach a high-risk share close to the incident’s, but with so few messages they stay within normal noise; the z-score accounts for that, which a fixed share threshold would not.</p>
+</section>
+<section id="running-at-scale" class="level2" data-number="4.5">
+<h2 data-number="4.5" class="anchored" data-anchor-id="running-at-scale"><span class="header-section-number">4.5</span> Running at scale</h2>
+<div class="cell" data-tbl-colwidths="[16,72,12]" data-execution_count="9">
+<div id="tbl-cluster" class="cell quarto-float quarto-figure quarto-figure-center anchored" data-tbl-colwidths="[16,72,12]" data-execution_count="9">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-cluster-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;9: Wall-clock time per step on the three-worker cluster (S3 in and out) and the check against the laptop run.
+</figcaption>
+<div aria-describedby="tbl-cluster-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="cell-output cell-output-display cell-output-markdown" data-execution_count="9">
+<table class="cell caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 16%">
+<col style="width: 72%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Step</th>
+<th style="text-align: left;">What it does</th>
+<th style="text-align: left;">Minutes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">01_ingest</td>
+<td style="text-align: left;">CSV on S3 → validated Parquet on S3 (1.18M rows, 0 bad, 0 duplicates)</td>
+<td style="text-align: left;">2.3</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">02_eda</td>
+<td style="text-align: left;">All EDA aggregations (Spark SQL)</td>
+<td style="text-align: left;">3.4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">03_model</td>
+<td style="text-align: left;">Fit and evaluate A, B, C (Naive Bayes) and G (logistic regression); save model to S3</td>
+<td style="text-align: left;">5.1</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">04_gold</td>
+<td style="text-align: left;">Score 1.18M rows, write the star schema, run Q1–Q8</td>
+<td style="text-align: left;">3.0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</figure>
+</div>
+</div>
+<p>The whole pipeline ran on the cluster in <strong>13.8 minutes</strong> (<a href="#tbl-cluster" class="quarto-xref">Table&nbsp;9</a>). Every result matched the laptop run: the same routing split, the same 783 planted messages, model accuracies of 85.8%, 44.2%, 77.1%, 88.7% for A, B, C and G, and the same three alert hours. This works because every random choice in the pipeline (routing, timestamps, train/holdout split) is seeded or hash-based rather than dependent on partitioning.</p>
+<p>The cluster was not faster than the laptop: it had 6 cores against the laptop’s 12, and it read from and wrote to S3 instead of a local disk (local ingest took 38 seconds against 136). Its value is that nothing in the code is tied to one machine. Adding workers raises the core count without changing a line, the data never has to leave S3, and the outputs can be queried by other tools. A few engineering choices made this possible:</p>
+<ul>
+<li><strong>No driver-only file paths.</strong> The intent configuration is read with pandas on the driver and distributed as a Spark DataFrame, and query results are written by the driver, so workers never need a file that exists only on the master.</li>
+<li><strong>Explicit schema and multi-line CSV parsing.</strong> About ten messages contain line breaks; reading line by line would have produced broken rows.</li>
+<li><strong>Choosing classifiers that suit MLlib.</strong> MLlib’s logistic regression took 10–40 seconds per iteration on large training sets because of its dense block computations, so Naive Bayes was used for the sweeps and logistic regression only on the sets that mattered.</li>
+<li><strong>Window queries on small aggregates.</strong> The monitor’s trailing window runs over 672 hourly rows, not over the 1.18M messages, so a single-partition window is cheap.</li>
+</ul>
+</section>
+</section>
+<section id="discussion-and-recommendations" class="level1" data-number="5">
+<h1 data-number="5"><span class="header-section-number">5</span> Discussion and Recommendations</h1>
+<p><strong>For the bank:</strong></p>
+<ol type="1">
+<li><strong>Collect real phrasing before generating more data.</strong> Ten thousand real messages beat 1.16 million templated ones. The synthetic generators reproduce a small set of sentences with filler around them; they add volume, not diversity. If synthetic data is used at all, it should be heavily down-weighted, and it should never be used to <em>evaluate</em> a model, because it makes a weak model look perfect.</li>
+<li><strong>Route on confidence.</strong> With a calibrated model, a single threshold gives a clear trade-off: at 0.5, 85% of real messages are handled automatically at 95.5% accuracy and 15% go to a person. The same queue is where new fraud patterns appear first.</li>
+<li><strong>Monitor the high-risk share, not the count.</strong> A share compared with its own recent history, with a z-score that accounts for quiet hours, catches a burst of fraud complaints without alerting every lunchtime.</li>
+<li><strong>Keep the tiers in configuration.</strong> Because risk tiers live in <code>dim_intent</code>, the fraud team can re-tier an intent or add a new one without touching the pipeline.</li>
+</ol>
+<p><strong>Limitations.</strong> The arrival times and the fraud incident are simulated, so the monitoring result shows that the pipeline <em>can</em> detect a spike, not that real spikes look like this one. There are no customer identifiers, so the pipeline cannot follow a sequence of messages from one person (for example, a PIN change followed by an unrecognised payment). The unlabeled stream is synthetic, which makes it harder than real traffic. The classifiers are bag-of-words models; a sentence-embedding model such as the dual encoders of <span class="citation" data-cites="casanueva_efficient_2020">Casanueva et al. (<a href="#ref-casanueva_efficient_2020" role="doc-biblioref">2020</a>)</span> would probably raise accuracy further, but at a much higher cost per message.</p>
+<p><strong>Next steps.</strong> With real timestamps, the gold layer could feed a Spark Structured Streaming job that computes the same hourly share in near-real time. With customer IDs, the fact table could support per-customer sequences. And a larger cluster would make it practical to train logistic regression, or an embedding model, on far more real messages as the review queue labels them.</p>
+</section>
+<section id="references" class="level1 unnumbered">
+<h1 class="unnumbered">References</h1>
+<div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0" role="list">
+<div id="ref-casanueva_efficient_2020" class="csl-entry" role="listitem">
+Casanueva, Iñigo, Tadas Temčinas, Daniela Gerz, Matthew Henderson, and Ivan Vulić. 2020. <span>“<a href="https://aclanthology.org/2020.nlp4convai-1.5">Efficient Intent Detection with Dual Sentence Encoders</a>.”</span> In <em>Proceedings of the 2nd Workshop on Natural Language Processing for Conversational AI</em>, 38–45. Association for Computational Linguistics.
+</div>
+<div id="ref-hendrycks_baseline_2017" class="csl-entry" role="listitem">
+Hendrycks, Dan, and Kevin Gimpel. 2017. <span>“A Baseline for Detecting Misclassified and Out-of-Distribution Examples in Neural Networks.”</span> In <em>International Conference on Learning Representations (ICLR)</em>.
+</div>
+<div id="ref-kleppmann_designing_2017" class="csl-entry" role="listitem">
+Kleppmann, Martin. 2017. <em>Designing Data-Intensive Applications</em>. O’Reilly Media.
+</div>
+<div id="ref-zaharia_spark_2016" class="csl-entry" role="listitem">
+Zaharia, Matei, Reynold S. Xin, Patrick Wendell, Tathagata Das, Michael Armbrust, Ankur Dave, Xiangrui Meng, et al. 2016. <span>“Apache Spark: A Unified Engine for Big Data Processing.”</span> In <em>Communications of the ACM</em>, 59:56–65. 11.
+</div>
+</div>
+</section>
+
+</main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+<script>var lightboxQuarto = GLightbox({"closeEffect":"zoom","descPosition":"bottom","loop":false,"openEffect":"zoom","selector":".lightbox"});
+(function() {
+  let previousOnload = window.onload;
+  window.onload = () => {
+    if (previousOnload) {
+      previousOnload();
+    }
+    lightboxQuarto.on('slide_before_load', (data) => {
+      const { slideIndex, slideNode, slideConfig, player, trigger } = data;
+      const href = trigger.getAttribute('href');
+      if (href !== null) {
+        const imgEl = window.document.querySelector(`a[href="${href}"] img`);
+        if (imgEl !== null) {
+          const srcAttr = imgEl.getAttribute("src");
+          if (srcAttr && srcAttr.startsWith("data:")) {
+            slideConfig.href = srcAttr;
+          }
+        }
+      } 
+    });
+  
+    lightboxQuarto.on('slide_after_load', (data) => {
+      const { slideIndex, slideNode, slideConfig, player, trigger } = data;
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(slideNode);
+      }
+    });
+  
+  };
+  
+})();
+          </script>
+
+
+
+
+</body></html>

@@ -1,0 +1,255 @@
+---
+title: "From Chat Logs to Fraud Signals"
+subtitle: "A Spark OLTP-to-OLAP pipeline for fraud-risk routing on 1.2 million Banking77 messages"
+author:
+  - name: Oluwatosin Ayokunle
+    affiliations:
+      - name: Georgetown University, DSAN 6000 (Big Data and Cloud Computing)
+abstract: |
+  A bank's support chatbot receives a constant stream of customer messages. Some of them — a stolen card, a payment the customer does not recognise — are early fraud signals that should reach a fraud team quickly. Using the expanded Banking77 dataset (1,175,670 messages, of which 98.9% are synthetic), I built a PySpark medallion pipeline: a raw CSV log on S3 (bronze) is validated and cleaned into partitioned Parquet (silver), classified into 77 intents with Spark MLlib, and loaded into a star schema (gold) that maps every intent to a fraud-risk tier. The main finding concerns the data rather than the model: a classifier trained on the synthetic messages scores 100% on held-out synthetic messages but only 44% on real ones, and every additional dose of synthetic data reduced accuracy on real messages. The best model, a logistic regression trained on the 10k original messages alone, reaches 88.7% accuracy and 92.5% recall on the high-risk tier. Its confidence is well calibrated: a 0.5 threshold automates 85% of real traffic at 95.5% accuracy, and the same threshold flags 65–78% of messages from a fraud intent the model has never seen. Because the dataset has no timestamps, I simulated realistic arrival times and planted one fraud incident; an hourly monitor in the gold layer flags exactly the three incident hours with no false alarms. The same code ran unchanged on a laptop and on a three-worker Spark cluster reading from and writing to S3, with identical results.
+keywords: [Apache Spark, intent classification, synthetic data, fraud detection, medallion architecture]
+bibliography: references.bib
+csl: chicago-17-no-url.csl
+jupyter: python3
+---
+
+```{python}
+#| label: setup
+import pandas as pd
+from pathlib import Path
+from IPython.display import Markdown
+O = Path("outputs")
+r = pd.read_csv(O / "model/results.csv"); R = r.set_index("experiment")
+rc = pd.read_csv(O / "cluster/model/results_cluster.csv").set_index("experiment")
+def acc(e): return R.loc[e, "accuracy"]
+def m(e, k): return R.loc[e, k]
+E = O / "eda"; G = O / "gold"
+src = pd.read_csv(E / "by_source.csv"); N = int(src.n.sum())
+fs = pd.read_csv(E / "filler_summary.csv").iloc[0]
+vo = pd.read_csv(E / "vocab_overlap.csv").iloc[0]
+lk = pd.read_csv(E / "leakage.csv").iloc[0]
+dose = pd.read_csv(O / "model/synthetic_dose.csv")
+q5 = pd.read_csv(G / "q5_review_on_human.csv")
+low = q5[q5.conf_band.str[0].isin(["a", "b"])]; hi = q5[~q5.conf_band.str[0].isin(["a", "b"])]
+mon = pd.read_csv(G / "q6_hourly_monitor.csv")
+alerts = mon[mon.alert.astype(str) == "True"]
+nlr = pd.read_csv(O / "model/novelty_lr.csv"); nlr = nlr[nlr.threshold == 0.5]
+nnb = pd.read_csv(O / "model/novelty.csv"); nnb = nnb[nnb.threshold == 0.5]
+ct = pd.read_csv(O / "cluster/cluster_logs/timings.csv")
+GBEST = "G_orig_only_LR__orig_test"
+```
+
+# Introduction
+
+Banks increasingly answer customers through chat. Every message lands in an operational (OLTP) log, and a small share of them are fraud signals: *"someone used my card without permission"*, *"there is a payment I don't recognise"*, *"my phone was stolen"*. Routing those messages to a fraud team quickly matters, but the log is large, mostly unlabeled, and growing. This project treats the problem as a data-engineering and analytics question as much as a modelling one:
+
+1. **Can a model built in Spark recognise the intent of a message, and therefore its fraud-risk tier, on real customer text?**
+2. **Does a large synthetic expansion of the data help?** The expanded Banking77 release adds 1.16 million generated messages to roughly 13,000 human-written ones.
+3. **How should predictions be operationalised?** Which messages can be handled automatically, which need a person, and how would a bank notice a new kind of fraud or a sudden wave of it?
+4. **Does the pipeline scale out?** Can the same code run on a laptop and on a Spark cluster backed by S3?
+
+Banking77 [@casanueva_efficient_2020] is a standard intent-detection benchmark of 77 fine-grained banking intents. I keep the task as intent classification and add a business layer on top: a configuration table assigns each intent to a fraud-risk tier — **6 high** (e.g. `compromised_card`, `card_payment_not_recognised`, `lost_or_stolen_card`), **13 elevated** (identity verification, PIN and passcode problems, duplicate charges) and **58 low** — so that a prediction becomes a routing decision. Spark [@zaharia_spark_2016] does all the data processing, modelling and querying.
+
+# Data
+
+```{python}
+#| label: tbl-source
+#| tbl-cap: "Messages by source. Only the two `orig_` sources are written by real customers."
+t = src[["source", "n", "n_labeled", "median_words"]].copy()
+t.columns = ["Source", "Messages", "Labeled after routing", "Median words"]
+Markdown(t.to_markdown(index=False, intfmt=","))
+```
+
+The dataset is a single 295 MB CSV on S3 (`s3a://dsan6000-final/banking77/banking77_expanded.csv`) with four columns: `text`, `label`, `label_text` and `source`. It holds **`{python} f"{N:,}"` messages**. Only 13,069 (1.1%) are human-written: the original training split (9,993) and test split (3,076). The rest come from five synthetic generators (@tbl-source). The intents are balanced at about 15,200 messages each. There are no timestamps, customer identifiers or transaction amounts, so every signal must come from the text.
+
+The exploratory analysis, all in Spark SQL, found three things that shaped the rest of the project:
+
+- **The synthetic messages are padded with filler.** Splitting messages into sentences and counting how many intents each sentence appears in separates generic filler (in at least 40 of 77 intents, such as *"Thanks."* or *"It's getting frustrating."*) from intent-bearing sentences. `{python} f"{fs.share_sentences_filler:.0%}"` of all synthetic sentences are filler, and `{python} f"{fs.share_msgs_with_filler:.1%}"` of synthetic messages contain some. Synthetic messages are three to four times longer than real ones (median 29–43 words against 9–10).
+- **The synthetic vocabulary is narrow.** The 1.16M synthetic messages use only **`{python} f"{int(vo.v_syn):,}"` distinct words**, against `{python} f"{int(vo.v_train):,}"` in the 10k original training messages. Of the `{python} f"{int(vo.v_test):,}"` word types in the original test set, `{python} f"{int(vo.test_oov_vs_syn):,}"` never occur in any synthetic message, compared with `{python} f"{int(vo.test_oov_vs_train):,}"` missing from the original training set (@fig-vocab).
+- **There is no leakage.** Only `{python} int(lk.n_test_found_in_syn)` of the `{python} f"{int(lk.n_test):,}"` test messages appear verbatim inside synthetic text, so "train on synthetic, test on real" is a fair experiment.
+
+![Distinct word types per subset. The synthetic data is large but uses far fewer words than the small human-written sets.](outputs/figures/eda_vocab.png){#fig-vocab width=80%}
+
+![The most frequent filler sentences in the synthetic data. None carries information about the intent.](outputs/figures/eda_filler.png){#fig-filler width=85%}
+
+# Methods
+
+## Pipeline architecture
+
+The pipeline follows the medallion pattern, a common way to move data from an operational log to analytical tables [@kleppmann_designing_2017]. Each layer is rebuilt from the one before it, so everything can be reproduced from the raw file.
+
+| Layer | Contents | Script |
+|---|---|---|
+| **Bronze** | The raw CSV on S3, never modified | — |
+| **Silver** | Parquet partitioned by `source`: explicit schema, multi-line CSV parsing, cleaned text, a hashed `msg_id`, length features, the routing flag `is_labeled` and a simulated `event_ts`. Fail-fast checks for unknown intents, empty text, missing timestamps and duplicate IDs | `01_ingest.py` |
+| **EDA** | Spark SQL aggregations over silver | `02_eda.py` |
+| **Model** | Spark MLlib pipelines trained and evaluated on several training sets | `03_model.py` |
+| **Gold** | Star schema (`fact_message`, `dim_intent`, `dim_source`, `dim_time`) plus OLAP queries, including the hourly monitor | `04_gold.py` |
+
+: Pipeline layers. All code is in `src/`. {#tbl-layers tbl-colwidths="[12,70,18]"}
+
+**Simulating production routing.** In production most messages arrive without a label. To reproduce that, the silver step hides the label on 70% of synthetic rows. The choice is a deterministic hash of `msg_id` (`xxhash64` with a fixed seed), not `rand()`, so the split is identical on every run and every cluster size. The true label is kept in a separate column that is used only to grade the model.
+
+**Simulating arrival times.** Banking77 has no timestamps, so with the instructor's approval the silver step attaches a simulated `event_ts` over four weeks (2–29 November 2026). Following the instructor's advice, the arrivals are *not* spread evenly: each message draws an hour slot from a distribution with a daily profile (quiet overnight, lunchtime and evening peaks), a weekly profile (Monday busiest, weekends about 30% quieter) and log-normal day-to-day variation. The draw again uses hashes of `msg_id`, through a broadcast inverse-CDF lookup table, so it runs as a Spark join with no Python UDFs. On top of that, **one fraud incident is planted**: 2.5% of the `compromised_card` and `card_payment_not_recognised` messages (783 messages) are moved into Thursday 19 November, 14:00–17:00, as if a merchant breach had caused a wave of complaints. Those rows are flagged for evaluation only.
+
+## Models
+
+The features are word and two-word counts from a learned vocabulary (`CountVectorizer`, up to 8,000 unigrams and 12,000 bigrams). Two Spark MLlib classifiers were used:
+
+- **Multinomial Naive Bayes** (smoothing 0.1) on raw counts. It needs a single aggregation pass, so it was used for the data experiments.
+- **Multinomial logistic regression** on TF-IDF features (L2 penalty 0.001, 30 iterations). It is more accurate and better calibrated, but MLlib's solver multiplies dense blocks of rows × features × 77 classes on every iteration, so it was trained on smaller sets.
+
+Every model is evaluated on the **3,076 human-written test messages**, which no model trains on. The metrics are accuracy, macro-F1, and recall and precision on the high-risk tier (does a message from one of the six high-risk intents get a high-risk prediction?).
+
+## Infrastructure
+
+The same scripts run in two environments, selected only by environment variables (`run_cluster.sh`):
+
+- **Laptop:** PySpark 4.1 in `local[*]` mode, 12 cores, 12 GB driver memory, reading a local copy of the CSV.
+- **Cluster:** the Spark 4.3 standalone cluster from HW7 on AWS: a master on the main EC2 instance plus three workers with two cores each (12 GB of executor memory in total). Input is read from S3 and all silver, gold and model outputs are written to a project S3 bucket through `s3a://` (`hadoop-aws` 3.5.0). The cluster run trained the four models that matter for the conclusions (A, B, C, G); the remaining experiments ran locally.
+
+# Results
+
+## Synthetic data does not substitute for real data
+
+```{python}
+#| label: tbl-exp
+#| tbl-cap: "Experiments, evaluated on the human-written test set unless marked as the synthetic holdout. NB = Naive Bayes, LR = logistic regression."
+names = {"A_orig_only": "A. Original only", "B_syn_only": "B. Synthetic only",
+         "C_combined": "C. Original + synthetic", "D_syn_core": "D. Synthetic, filler removed",
+         "E_combined_core": "E. Original + synthetic, filler removed", "F_combined_LR_sample": "F. Original + 60k synthetic",
+         "G_orig_only_LR": "G. Original only"}
+t = r.copy()
+t["Experiment"] = t.experiment.str.split("__").str[0].map(names) + t.experiment.str.endswith("syn_holdout").map({True: " (synthetic holdout)", False: ""})
+t["Model"] = t.model.map({"nb": "NB", "lr": "LR"})
+t["Train rows"] = t.train_rows.map("{:,}".format)
+for c, k in [("Accuracy", "accuracy"), ("Macro-F1", "macro_f1"), ("High-risk recall", "high_risk_recall"), ("High-risk precision", "high_risk_precision")]:
+    t[c] = t[k].map("{:.3f}".format)
+Markdown(t[["Experiment", "Model", "Train rows", "Accuracy", "Macro-F1", "High-risk recall", "High-risk precision"]].to_markdown(index=False, disable_numparse=True))
+```
+
+@tbl-exp and @fig-exp show the central result. A Naive Bayes model trained only on synthetic data (B) scores **`{python} f"{acc('B_syn_only__syn_holdout'):.0%}"`** on held-out synthetic messages but **`{python} f"{acc('B_syn_only__orig_test'):.1%}"`** on human-written ones. Its high-risk recall falls to `{python} f"{m('B_syn_only__orig_test','high_risk_recall'):.0%}"`, so it would miss about four in ten fraud-related messages. Testing on synthetic data would have hidden this completely, because held-out synthetic rows are near-duplicates of training rows.
+
+Removing the filler sentences does not fix the problem (D: `{python} f"{acc('D_syn_core__orig_test'):.1%}"`). The intent-bearing sentences themselves are too repetitive to teach the model how real customers write.
+
+![Accuracy on the human-written test set for each training set. Blue: original data only; orange: synthetic only; green: both.](outputs/figures/res_experiments.png){#fig-exp width=92%}
+
+Adding synthetic data to the real data also hurts. With Naive Bayes, adding all 313k labeled synthetic rows lowers accuracy from `{python} f"{acc('A_orig_only__orig_test'):.1%}"` to `{python} f"{acc('C_combined__orig_test'):.1%}"`. A dose-response sweep (@fig-dose) shows that the decline is steady: accuracy falls at every step from 0 to 31 synthetic rows per original row. Down-weighting the synthetic rows so that together they count for only 10% of the original rows gives `{python} f"{dose[dose.setting=='weighted'].sort_values('syn_weight').accuracy.iloc[0]:.1%}"`, a small gain over the original-only baseline, but nothing like the improvement one would expect from 30 times more data. With the classifier held fixed, logistic regression on the original data (G, `{python} f"{acc(GBEST):.1%}"`) also beats the same model with a 60k synthetic sample added (F, `{python} f"{acc('F_combined_LR_sample__orig_test'):.1%}"`).
+
+![Accuracy on the human test set as more synthetic rows are mixed into the original training data.](outputs/figures/res_dose.png){#fig-dose width=85%}
+
+**The best model is G: logistic regression on the 10k original messages**, with `{python} f"{acc(GBEST):.1%}"` accuracy, macro-F1 `{python} f"{m(GBEST,'macro_f1'):.3f}"`, **`{python} f"{m(GBEST,'high_risk_recall'):.1%}"` high-risk recall** and `{python} f"{m(GBEST,'high_risk_precision'):.1%}"` high-risk precision. It is the production model in the gold layer. In every experiment, high-risk recall is higher than exact-intent accuracy, because some mistakes swap one high-risk intent for another, which still raises the right alert.
+
+## Confidence as an operational control
+
+A useful routing system must know when it is unsure. Naive Bayes is badly calibrated: it averages `{python} f"{m('A_orig_only__orig_test','mean_conf_wrong'):.2f}"` confidence even on its wrong answers. Logistic regression averages `{python} f"{m(GBEST,'mean_conf_correct'):.2f}"` on correct answers and `{python} f"{m(GBEST,'mean_conf_wrong'):.2f}"` on wrong ones. @tbl-conf shows that its confidence tracks accuracy closely on real messages.
+
+```{python}
+#| label: tbl-conf
+#| tbl-cap: "Accuracy of the production model by confidence band, on the human-written test set (gold query Q5)."
+t = q5.copy(); t["conf_band"] = t.conf_band.str[2:]
+t["Action at 0.5 threshold"] = ["Human review", "Human review", "Automate", "Automate", "Automate"]
+t["accuracy"] = (t.accuracy * 100).map("{:.1f}%".format)
+t.columns = ["Confidence", "Messages", "Accuracy", "Action at 0.5 threshold"]
+Markdown(t.to_markdown(index=False, intfmt=","))
+```
+
+A review threshold of 0.5 sends `{python} f"{low.n.sum()/q5.n.sum():.0%}"` of real messages to a person (the model is right on only `{python} f"{(low.n*low.accuracy).sum()/low.n.sum():.0%}"` of those) and handles the other `{python} f"{hi.n.sum()/q5.n.sum():.0%}"` automatically at **`{python} f"{(hi.n*hi.accuracy).sum()/hi.n.sum():.1%}"` accuracy**. In the gold layer this is the `needs_review` flag on `fact_message`.
+
+**New kinds of fraud.** To test whether the pipeline would notice a fraud pattern it was never trained on, I removed one high-risk intent from training at a time and used low confidence as a novelty score, following the maximum-softmax-probability baseline of @hendrycks_baseline_2017. Naive Bayes is a poor novelty detector (mean AUROC `{python} f"{nnb.auroc.mean():.2f}"` over the six high-risk intents): it stays confident on messages it has never seen. Logistic regression does much better:
+
+```{python}
+#| label: tbl-novelty
+#| tbl-cap: "New-intent detection with logistic regression: one high-risk intent held out of training, 0.5 confidence threshold."
+t = nlr[["held_out", "auroc", "new_flagged", "seen_flagged"]].copy()
+t["new_flagged"] = (t.new_flagged * 100).map("{:.0f}%".format); t["seen_flagged"] = (t.seen_flagged * 100).map("{:.0f}%".format)
+t.columns = ["Held-out intent", "AUROC", "Unseen-intent messages flagged", "Known-intent messages flagged"]
+Markdown(t.to_markdown(index=False, floatfmt=".2f"))
+```
+
+The bank therefore does not need to anticipate new fraud types: messages about a new pattern pile up in the review queue, analysts recognise them, and adding the intent is one new row in `dim_intent` plus a retrain.
+
+## The gold layer on the unlabeled stream
+
+```{python}
+#| label: tbl-unlabeled
+#| tbl-cap: "Production model on the simulated unlabeled stream (gold queries Q2 and Q4). Accuracy is measurable only because this is a simulation."
+q2 = pd.read_csv(G / "q2_review_queue.csv"); q4 = pd.read_csv(G / "q4_unlabeled_accuracy.csv")
+t = q4.copy(); t["accuracy"] = (t.accuracy * 100).map("{:.1f}%".format); t["mean_conf"] = t.mean_conf.map("{:.2f}".format)
+t.columns = ["Generator", "Unlabeled messages", "Accuracy", "Mean confidence"]
+Markdown(t.to_markdown(index=False, intfmt=","))
+```
+
+The simulated unlabeled stream contains only synthetic messages, which are long and phrased unlike the real messages the model learned from. The production model is right on only `{python} f"{(q4.n*q4.accuracy).sum()/q4.n.sum():.0%}"` of them (@tbl-unlabeled), the mirror image of the first finding. The review rule contains the damage: `{python} f"{q2.n_review.sum()/q2.n_unlabeled.sum():.0%}"` of the stream is routed to people rather than trusted blindly, compared with `{python} f"{low.n.sum()/q5.n.sum():.0%}"` of real traffic. A rising review rate is itself a useful signal that incoming messages no longer look like the training data.
+
+## Hourly fraud monitoring
+
+The gold query Q6 counts, for every hour, the messages whose final intent (the human label when one exists, otherwise the model's prediction) is in the high-risk tier. It compares the hour's high-risk *share* with the share over the trailing seven days (168 hours, current hour excluded) and computes a binomial z-score. An hour with z ≥ 4 raises an alert. Using a share rather than a count means the busy lunchtime and evening hours do not trigger alerts by themselves.
+
+![Top: simulated traffic per hour, with daily peaks and quieter weekends. Bottom: the hourly high-risk share against its trailing 7-day baseline. Orange points are alerts.](outputs/figures/res_monitor.png){#fig-monitor width=95%}
+
+```{python}
+#| label: tbl-alerts
+#| tbl-cap: "Hours flagged by the monitor (gold query Q6). `Planted` is the number of incident messages in that hour, used only for evaluation."
+t = alerts[["ts_hour", "n_total", "n_high", "n_injected", "share_high", "baseline_share", "z"]].copy()
+t["share_high"] = (t.share_high * 100).map("{:.1f}%".format); t["baseline_share"] = (t.baseline_share * 100).map("{:.1f}%".format)
+t.columns = ["Hour (UTC)", "Messages", "High-risk", "Planted", "High-risk share", "7-day baseline", "z"]
+Markdown(t.to_markdown(index=False, intfmt=",", floatfmt=".1f"))
+```
+
+The monitor raises **`{python} len(alerts)` alerts, all in the planted incident window, and no false alarms**: the highest z-score in any other hour is `{python} f"{mon[mon.n_injected == 0].z.max():.1f}"`. A drill-down query over the alert hours compares each intent's share with its normal share and puts the two planted intents at the top:
+
+```{python}
+#| label: tbl-drill
+#| tbl-cap: "Drill-down for the alert hours (gold query Q8): intents most over-represented compared with their normal share."
+q8 = pd.read_csv(G / "q8_alert_drilldown.csv").head(3)
+t = q8[["intent_name", "risk_tier", "n", "alert_share", "base_share", "lift"]].copy()
+t["alert_share"] = (t.alert_share * 100).map("{:.1f}%".format); t["base_share"] = (t.base_share * 100).map("{:.1f}%".format)
+t["lift"] = t.lift.map("{:.1f}×".format)
+t.columns = ["Intent", "Tier", "Messages", "Share in alert hours", "Normal share", "Lift"]
+Markdown(t.to_markdown(index=False, intfmt=","))
+```
+
+Some quiet overnight hours reach a high-risk share close to the incident's, but with so few messages they stay within normal noise; the z-score accounts for that, which a fixed share threshold would not.
+
+## Running at scale
+
+```{python}
+#| label: tbl-cluster
+#| tbl-colwidths: [16, 72, 12]
+#| tbl-cap: "Wall-clock time per step on the three-worker cluster (S3 in and out) and the check against the laptop run."
+desc = {"01_ingest": "CSV on S3 → validated Parquet on S3 (1.18M rows, 0 bad, 0 duplicates)",
+        "02_eda": "All EDA aggregations (Spark SQL)",
+        "03_model": "Fit and evaluate A, B, C (Naive Bayes) and G (logistic regression); save model to S3",
+        "04_gold": "Score 1.18M rows, write the star schema, run Q1–Q8"}
+t = ct.copy(); t["What"] = t.step.map(desc); t["Minutes"] = (t.seconds / 60).map("{:.1f}".format)
+t = t[["step", "What", "Minutes"]]; t.columns = ["Step", "What it does", "Minutes"]
+Markdown(t.to_markdown(index=False, disable_numparse=True))
+```
+
+The whole pipeline ran on the cluster in **`{python} f"{ct.seconds.sum()/60:.1f}"` minutes** (@tbl-cluster). Every result matched the laptop run: the same routing split, the same 783 planted messages, model accuracies of `{python} ", ".join(f"{rc.loc[e,'accuracy']:.1%}" for e in ["A_orig_only__orig_test", "B_syn_only__orig_test", "C_combined__orig_test", GBEST])` for A, B, C and G, and the same three alert hours. This works because every random choice in the pipeline (routing, timestamps, train/holdout split) is seeded or hash-based rather than dependent on partitioning.
+
+The cluster was not faster than the laptop: it had 6 cores against the laptop's 12, and it read from and wrote to S3 instead of a local disk (local ingest took 38 seconds against 136). Its value is that nothing in the code is tied to one machine. Adding workers raises the core count without changing a line, the data never has to leave S3, and the outputs can be queried by other tools. A few engineering choices made this possible:
+
+- **No driver-only file paths.** The intent configuration is read with pandas on the driver and distributed as a Spark DataFrame, and query results are written by the driver, so workers never need a file that exists only on the master.
+- **Explicit schema and multi-line CSV parsing.** About ten messages contain line breaks; reading line by line would have produced broken rows.
+- **Choosing classifiers that suit MLlib.** MLlib's logistic regression took 10–40 seconds per iteration on large training sets because of its dense block computations, so Naive Bayes was used for the sweeps and logistic regression only on the sets that mattered.
+- **Window queries on small aggregates.** The monitor's trailing window runs over 672 hourly rows, not over the 1.18M messages, so a single-partition window is cheap.
+
+# Discussion and Recommendations
+
+**For the bank:**
+
+1. **Collect real phrasing before generating more data.** Ten thousand real messages beat 1.16 million templated ones. The synthetic generators reproduce a small set of sentences with filler around them; they add volume, not diversity. If synthetic data is used at all, it should be heavily down-weighted, and it should never be used to *evaluate* a model, because it makes a weak model look perfect.
+2. **Route on confidence.** With a calibrated model, a single threshold gives a clear trade-off: at 0.5, 85% of real messages are handled automatically at 95.5% accuracy and 15% go to a person. The same queue is where new fraud patterns appear first.
+3. **Monitor the high-risk share, not the count.** A share compared with its own recent history, with a z-score that accounts for quiet hours, catches a burst of fraud complaints without alerting every lunchtime.
+4. **Keep the tiers in configuration.** Because risk tiers live in `dim_intent`, the fraud team can re-tier an intent or add a new one without touching the pipeline.
+
+**Limitations.** The arrival times and the fraud incident are simulated, so the monitoring result shows that the pipeline *can* detect a spike, not that real spikes look like this one. There are no customer identifiers, so the pipeline cannot follow a sequence of messages from one person (for example, a PIN change followed by an unrecognised payment). The unlabeled stream is synthetic, which makes it harder than real traffic. The classifiers are bag-of-words models; a sentence-embedding model such as the dual encoders of @casanueva_efficient_2020 would probably raise accuracy further, but at a much higher cost per message.
+
+**Next steps.** With real timestamps, the gold layer could feed a Spark Structured Streaming job that computes the same hourly share in near-real time. With customer IDs, the fact table could support per-customer sequences. And a larger cluster would make it practical to train logistic regression, or an embedding model, on far more real messages as the review queue labels them.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

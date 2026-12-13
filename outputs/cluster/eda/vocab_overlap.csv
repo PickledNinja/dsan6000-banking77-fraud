@@ -1,0 +1,2 @@
+v_train,v_test,v_syn,v_train_and_syn,test_oov_vs_train,test_oov_vs_syn,syn_only
+2385,1440,653,604,216,899,45

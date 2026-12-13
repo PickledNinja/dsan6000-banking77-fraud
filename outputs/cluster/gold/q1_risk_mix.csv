@@ -1,0 +1,4 @@
+risk_tier,n,pct,pct_from_model
+low,840715,71.51,67.6
+elevated,191138,16.26,68.1
+high,143817,12.23,80.4

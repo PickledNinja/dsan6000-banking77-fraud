@@ -1,0 +1,8 @@
+source,n,n_labeled,mean_chars,mean_words,median_words,max_words
+synthetic_fresh_2026,385000,115355,225.9,42.9,43,70
+synthetic_natural_augmented,384941,115398,161.7,30.5,30,58
+synthetic_natural_expanded_5k,308000,92021,215.9,40.7,41,72
+synthetic_natural_expanded,77000,23086,157.7,29.6,29,50
+orig_train,9993,9993,59.4,12.0,10,79
+synthetic_v3,7660,2254,80.7,15.4,15,34
+orig_test,3076,3076,54.2,11.0,9,69

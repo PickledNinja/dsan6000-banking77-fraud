@@ -1,0 +1,6 @@
+generator,n,accuracy,mean_conf
+fresh_2026,269645,0.5559,0.618
+natural_augmented,269543,0.5885,0.6298
+natural_expanded,53914,0.6094,0.6229
+natural_expanded_5k,215979,0.5716,0.6185
+v3,5406,0.6811,0.635
